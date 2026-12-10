@@ -1,0 +1,524 @@
+package com.example.ui.components
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.i18n.AppStrings
+import com.example.model.GroupItem
+import com.example.model.GroupPlatform
+import com.example.ui.theme.BadgeRed
+import com.example.ui.theme.CrownGold
+import com.example.ui.theme.LocalGroupHubColors
+import com.example.ui.theme.NeonBlueEnd
+import com.example.ui.theme.NeonBlueStart
+import com.example.ui.theme.PurpleAccentEnd
+import com.example.ui.theme.PurpleAccentStart
+
+@Composable
+fun CosmicBackground(
+  modifier: Modifier = Modifier,
+  content: @Composable BoxScope.() -> Unit,
+) {
+  val colors = LocalGroupHubColors.current
+  val starOffsets = remember {
+    listOf(
+      0.12f to 0.08f, 0.34f to 0.05f, 0.72f to 0.10f, 0.88f to 0.18f,
+      0.08f to 0.25f, 0.56f to 0.22f, 0.92f to 0.38f, 0.18f to 0.48f,
+      0.66f to 0.55f, 0.42f to 0.68f, 0.84f to 0.76f, 0.14f to 0.85f,
+      0.55f to 0.90f, 0.76f to 0.93f, 0.29f to 0.36f,
+    )
+  }
+
+  Box(
+    modifier =
+      modifier
+        .fillMaxSize()
+        .background(
+          Brush.verticalGradient(
+            listOf(colors.bgTop, colors.bgMid, colors.bgBottom),
+          )
+        )
+  ) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      // Top-left / top-right ambient radial glows
+      drawCircle(
+        brush =
+          Brush.radialGradient(
+            colors = listOf(colors.glowBlue, Color.Transparent),
+            center = Offset(size.width * 0.20f, size.height * 0.10f),
+            radius = size.width * 0.75f,
+          ),
+        radius = size.width * 0.75f,
+        center = Offset(size.width * 0.20f, size.height * 0.10f),
+      )
+      drawCircle(
+        brush =
+          Brush.radialGradient(
+            colors = listOf(colors.glowPurple, Color.Transparent),
+            center = Offset(size.width * 0.85f, size.height * 0.85f),
+            radius = size.width * 0.80f,
+          ),
+        radius = size.width * 0.80f,
+        center = Offset(size.width * 0.85f, size.height * 0.85f),
+      )
+      if (colors.isDark) {
+        starOffsets.forEachIndexed { idx, (fx, fy) ->
+          val r = if (idx % 3 == 0) 2.6f else 1.6f
+          drawCircle(
+            color = Color.White.copy(alpha = if (idx % 2 == 0) 0.35f else 0.18f),
+            radius = r,
+            center = Offset(size.width * fx, size.height * fy),
+          )
+        }
+      }
+    }
+    content()
+  }
+}
+
+@Composable
+fun GlassCard(
+  modifier: Modifier = Modifier,
+  cornerRadius: Dp = 20.dp,
+  borderColor: Color? = null,
+  content: @Composable BoxScope.() -> Unit,
+) {
+  val colors = LocalGroupHubColors.current
+  val shape = RoundedCornerShape(cornerRadius)
+  Box(
+    modifier =
+      modifier
+        .clip(shape)
+        .background(colors.surfaceGlass)
+        .border(1.dp, borderColor ?: colors.cardBorder, shape),
+    content = content,
+  )
+}
+
+@Composable
+fun PressableScaleBox(
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  enabled: Boolean = true,
+  content: @Composable BoxScope.() -> Unit,
+) {
+  val interactionSource = remember { MutableInteractionSource() }
+  val pressed by interactionSource.collectIsPressedAsState()
+  val scale by animateFloatAsState(
+    targetValue = if (pressed) 0.96f else 1f,
+    animationSpec = tween(durationMillis = 150),
+    label = "press_scale",
+  )
+  Box(
+    modifier =
+      modifier
+        .graphicsLayer {
+          scaleX = scale
+          scaleY = scale
+        }
+        .clickable(
+          interactionSource = interactionSource,
+          indication = null,
+          enabled = enabled,
+          onClick = onClick,
+        ),
+    content = content,
+  )
+}
+
+@Composable
+fun NeonGradientButton(
+  text: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  gradientColors: List<Color> = listOf(NeonBlueStart, NeonBlueEnd),
+  leadingContent: (@Composable () -> Unit)? = null,
+) {
+  val interactionSource = remember { MutableInteractionSource() }
+  val pressed by interactionSource.collectIsPressedAsState()
+  val scale by animateFloatAsState(
+    targetValue = if (pressed) 0.96f else 1f,
+    animationSpec = tween(durationMillis = 150),
+    label = "btn_scale",
+  )
+  val shape = RoundedCornerShape(18.dp)
+  Box(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .height(54.dp)
+        .graphicsLayer {
+          scaleX = scale
+          scaleY = scale
+        }
+        .shadow(
+          elevation = 14.dp,
+          shape = shape,
+          ambientColor = gradientColors.first(),
+          spotColor = gradientColors.last(),
+        )
+        .clip(shape)
+        .background(Brush.horizontalGradient(gradientColors))
+        .clickable(
+          interactionSource = interactionSource,
+          indication = androidx.compose.material3.ripple(color = Color.White),
+          onClick = onClick,
+        ),
+    contentAlignment = Alignment.Center,
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.Center,
+      modifier = Modifier.padding(horizontal = 20.dp),
+    ) {
+      if (leadingContent != null) {
+        leadingContent()
+        Spacer(modifier = Modifier.width(10.dp))
+      }
+      Text(
+        text = text,
+        color = Color.White,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+  }
+}
+
+enum class BottomNavTab {
+  GROUPS,
+  NOTIFICATIONS,
+  FAVORITES,
+  SETTINGS,
+}
+
+@Composable
+fun GroupHubBottomBar(
+  selectedTab: BottomNavTab?,
+  unreadAlertCount: Int,
+  strings: AppStrings,
+  onSelectTab: (BottomNavTab) -> Unit,
+  onPublishClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val colors = LocalGroupHubColors.current
+  Box(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .background(colors.navDock)
+        .border(
+          width = 1.dp,
+          color = colors.cardBorder,
+          shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        )
+        .windowInsetsPadding(WindowInsets.navigationBars)
+        .padding(top = 8.dp, bottom = 8.dp, start = 8.dp, end = 8.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceAround,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      BottomBarItem(
+        label = strings.tabGroups,
+        icon = if (selectedTab == BottomNavTab.GROUPS) Icons.Rounded.Home else Icons.Outlined.Home,
+        selected = selectedTab == BottomNavTab.GROUPS,
+        badgeCount = 0,
+        testTag = "nav_tab_groups",
+        onClick = { onSelectTab(BottomNavTab.GROUPS) },
+      )
+      BottomBarItem(
+        label = strings.tabNotifications,
+        icon =
+          if (selectedTab == BottomNavTab.NOTIFICATIONS) {
+            Icons.Rounded.Notifications
+          } else {
+            Icons.Outlined.Notifications
+          },
+        selected = selectedTab == BottomNavTab.NOTIFICATIONS,
+        badgeCount = unreadAlertCount,
+        testTag = "nav_tab_notifications",
+        onClick = { onSelectTab(BottomNavTab.NOTIFICATIONS) },
+      )
+
+      // Center elevated glowing "+" FAB
+      PressableScaleBox(
+        onClick = onPublishClick,
+        modifier =
+          Modifier
+            .offset(y = (-8).dp)
+            .size(58.dp)
+            .testTag("nav_publish_fab")
+            .shadow(
+              elevation = 16.dp,
+              shape = CircleShape,
+              ambientColor = NeonBlueStart,
+              spotColor = NeonBlueEnd,
+            )
+            .clip(CircleShape)
+            .background(Brush.linearGradient(listOf(NeonBlueStart, NeonBlueEnd)))
+            .border(2.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Add,
+          contentDescription = strings.publishActionLabel,
+          tint = Color.White,
+          modifier = Modifier.align(Alignment.Center).size(30.dp),
+        )
+      }
+
+      BottomBarItem(
+        label = strings.tabFavorites,
+        icon =
+          if (selectedTab == BottomNavTab.FAVORITES) {
+            Icons.Rounded.Star
+          } else {
+            Icons.Outlined.StarOutline
+          },
+        selected = selectedTab == BottomNavTab.FAVORITES,
+        badgeCount = 0,
+        testTag = "nav_tab_favorites",
+        onClick = { onSelectTab(BottomNavTab.FAVORITES) },
+      )
+      BottomBarItem(
+        label = strings.tabSettings,
+        icon =
+          if (selectedTab == BottomNavTab.SETTINGS) {
+            Icons.Rounded.Settings
+          } else {
+            Icons.Outlined.Settings
+          },
+        selected = selectedTab == BottomNavTab.SETTINGS,
+        badgeCount = 0,
+        testTag = "nav_tab_settings",
+        onClick = { onSelectTab(BottomNavTab.SETTINGS) },
+      )
+    }
+  }
+}
+
+@Composable
+private fun BottomBarItem(
+  label: String,
+  icon: ImageVector,
+  selected: Boolean,
+  badgeCount: Int,
+  testTag: String,
+  onClick: () -> Unit,
+) {
+  val colors = LocalGroupHubColors.current
+  val tint = if (selected) NeonBlueEnd else colors.textSecondary
+  Column(
+    modifier =
+      Modifier
+        .minimumInteractiveComponentSize()
+        .clip(RoundedCornerShape(14.dp))
+        .clickable(onClick = onClick)
+        .padding(horizontal = 8.dp, vertical = 4.dp)
+        .testTag(testTag),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    Box {
+      Icon(
+        imageVector = icon,
+        contentDescription = label,
+        tint = tint,
+        modifier = Modifier.size(24.dp),
+      )
+      if (badgeCount > 0) {
+        Box(
+          modifier =
+            Modifier
+              .align(Alignment.TopEnd)
+              .offset(x = 5.dp, y = (-3).dp)
+              .size(16.dp)
+              .clip(CircleShape)
+              .background(BadgeRed),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = if (badgeCount > 9) "9+" else "$badgeCount",
+            color = Color.White,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+      }
+    }
+    Spacer(modifier = Modifier.height(2.dp))
+    Text(
+      text = label,
+      color = tint,
+      style = MaterialTheme.typography.labelSmall,
+      fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+  }
+}
+
+@Composable
+fun GroupRowCard(
+  group: GroupItem,
+  formattedMemberCount: String,
+  strings: AppStrings,
+  onClick: () -> Unit,
+  onToggleFavorite: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val colors = LocalGroupHubColors.current
+  val shape = RoundedCornerShape(18.dp)
+
+  Box(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .clip(shape)
+        .background(colors.surfaceGlass)
+        .border(1.dp, colors.cardBorder, shape)
+        .clickable(onClick = onClick)
+        .padding(horizontal = 12.dp, vertical = 12.dp)
+        .testTag("group_row_${group.id}"),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      GroupAvatarArt(
+        avatarKey = group.avatarKey,
+        category = group.category,
+        customImageUri = group.customImageUri,
+        size = 56.dp,
+      )
+
+      Spacer(modifier = Modifier.width(12.dp))
+
+      Column(modifier = Modifier.weight(1f)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            text = group.name,
+            color = colors.textPrimary,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+          )
+          if (group.isVerified) {
+            Spacer(modifier = Modifier.width(6.dp))
+            VerifiedBadgeIcon(size = 16.dp)
+          }
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+          text = group.shortDescription,
+          color = colors.textSecondary,
+          style = MaterialTheme.typography.bodyMedium,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+          text = formattedMemberCount,
+          color = colors.textMuted,
+          style = MaterialTheme.typography.labelMedium,
+          maxLines = 1,
+        )
+      }
+
+      Spacer(modifier = Modifier.width(8.dp))
+
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(
+          onClick = onToggleFavorite,
+          modifier = Modifier.size(48.dp).testTag("fav_toggle_${group.id}"),
+        ) {
+          Icon(
+            imageVector = if (group.isFavorite) Icons.Rounded.Star else Icons.Outlined.StarOutline,
+            contentDescription = strings.favoriteToggleDesc,
+            tint = if (group.isFavorite) CrownGold else colors.textMuted,
+            modifier = Modifier.size(22.dp),
+          )
+        }
+        Box {
+          if (group.platform == GroupPlatform.WHATSAPP) {
+            WhatsAppBadgeIcon(size = 30.dp)
+          } else {
+            TelegramBadgeIcon(size = 30.dp)
+          }
+          if (group.isNew) {
+            Box(
+              modifier =
+                Modifier
+                  .align(Alignment.TopEnd)
+                  .offset(x = 2.dp, y = (-2).dp)
+                  .size(9.dp)
+                  .clip(CircleShape)
+                  .background(BadgeRed)
+                  .border(1.dp, colors.surfaceGlass, CircleShape),
+            )
+          }
+        }
+      }
+    }
+  }
+}
