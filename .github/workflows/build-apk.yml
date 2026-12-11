@@ -14,6 +14,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Restore google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          test -n "$GOOGLE_SERVICES_JSON" || { echo "Secret GOOGLE_SERVICES_JSON is missing"; exit 1; }
+          printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+
+      - name: Restore fixed debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$DEBUG_KEYSTORE_BASE64" || { echo "Secret DEBUG_KEYSTORE_BASE64 is missing"; exit 1; }
+          echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+
       - name: Set up Temurin Java 17
         uses: actions/setup-java@v4
         with:
@@ -41,37 +55,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
-
-      - name: Create temporary debug keystore
-        shell: bash
-        run: |
-          if [ -f "./debug.keystore" ]; then
-            echo "Temporary debug keystore already exists."
-          else
-            KEYTOOL_BIN="${JAVA_HOME}/bin/keytool"
-            if [ ! -x "$KEYTOOL_BIN" ]; then
-              KEYTOOL_BIN="$(command -v keytool || true)"
-            fi
-            if [ -z "$KEYTOOL_BIN" ]; then
-              echo "Error: keytool from Java 17 was not found." >&2
-              exit 1
-            fi
-            "$KEYTOOL_BIN" -genkeypair \
-              -keystore ./debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -dname "CN=Android Debug,O=Android,C=US" \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000
-          fi
-
-          if [ ! -f "./debug.keystore" ]; then
-            echo "Error: ./debug.keystore could not be created." >&2
-            exit 1
-          fi
-          echo "Confirmed ./debug.keystore exists."
 
       - name: Build debug APK
         run: gradle :app:assembleDebug --stacktrace --no-daemon
