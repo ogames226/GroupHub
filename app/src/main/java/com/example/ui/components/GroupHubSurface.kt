@@ -32,10 +32,14 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +59,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -67,8 +72,6 @@ import com.example.ui.theme.CrownGold
 import com.example.ui.theme.LocalGroupHubColors
 import com.example.ui.theme.NeonBlueEnd
 import com.example.ui.theme.NeonBlueStart
-import com.example.ui.theme.PurpleAccentEnd
-import com.example.ui.theme.PurpleAccentStart
 
 @Composable
 fun CosmicBackground(
@@ -89,14 +92,9 @@ fun CosmicBackground(
     modifier =
       modifier
         .fillMaxSize()
-        .background(
-          Brush.verticalGradient(
-            listOf(colors.bgTop, colors.bgMid, colors.bgBottom),
-          )
-        )
+        .background(Brush.verticalGradient(listOf(colors.bgTop, colors.bgMid, colors.bgBottom)))
   ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
-      // Top-left / top-right ambient radial glows
       drawCircle(
         brush =
           Brush.radialGradient(
@@ -187,17 +185,19 @@ fun NeonGradientButton(
   text: String,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  enabled: Boolean = true,
   gradientColors: List<Color> = listOf(NeonBlueStart, NeonBlueEnd),
   leadingContent: (@Composable () -> Unit)? = null,
 ) {
   val interactionSource = remember { MutableInteractionSource() }
   val pressed by interactionSource.collectIsPressedAsState()
   val scale by animateFloatAsState(
-    targetValue = if (pressed) 0.96f else 1f,
+    targetValue = if (pressed && enabled) 0.96f else 1f,
     animationSpec = tween(durationMillis = 150),
     label = "btn_scale",
   )
   val shape = RoundedCornerShape(18.dp)
+  val alpha = if (enabled) 1f else 0.55f
   Box(
     modifier =
       modifier
@@ -206,9 +206,10 @@ fun NeonGradientButton(
         .graphicsLayer {
           scaleX = scale
           scaleY = scale
+          this.alpha = alpha
         }
         .shadow(
-          elevation = 14.dp,
+          elevation = if (enabled) 14.dp else 0.dp,
           shape = shape,
           ambientColor = gradientColors.first(),
           spotColor = gradientColors.last(),
@@ -218,6 +219,7 @@ fun NeonGradientButton(
         .clickable(
           interactionSource = interactionSource,
           indication = androidx.compose.material3.ripple(color = Color.White),
+          enabled = enabled,
           onClick = onClick,
         ),
     contentAlignment = Alignment.Center,
@@ -239,6 +241,143 @@ fun NeonGradientButton(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
+    }
+  }
+}
+
+@Composable
+fun OfflineBanner(
+  text: String,
+  modifier: Modifier = Modifier,
+) {
+  val shape = RoundedCornerShape(14.dp)
+  Row(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .clip(shape)
+        .background(Color(0x33F59E0B))
+        .border(1.dp, Color(0x88F59E0B), shape)
+        .padding(horizontal = 12.dp, vertical = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Icon(
+      imageVector = Icons.Rounded.CloudOff,
+      contentDescription = null,
+      tint = CrownGold,
+      modifier = Modifier.size(18.dp),
+    )
+    Spacer(modifier = Modifier.width(8.dp))
+    Text(
+      text = text,
+      color = CrownGold,
+      style = MaterialTheme.typography.labelMedium,
+      fontWeight = FontWeight.SemiBold,
+    )
+  }
+}
+
+@Composable
+fun LoadingSkeletonList(
+  count: Int = 5,
+  modifier: Modifier = Modifier,
+) {
+  val colors = LocalGroupHubColors.current
+  Column(
+    modifier = modifier.fillMaxWidth(),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    repeat(count) {
+      GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box(
+            modifier =
+              Modifier
+                .size(56.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(colors.chipInactiveBg),
+          )
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Box(
+              modifier =
+                Modifier
+                  .fillMaxWidth(0.55f)
+                  .height(14.dp)
+                  .clip(RoundedCornerShape(6.dp))
+                  .background(colors.chipInactiveBg),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Box(
+              modifier =
+                Modifier
+                  .fillMaxWidth(0.85f)
+                  .height(11.dp)
+                  .clip(RoundedCornerShape(6.dp))
+                  .background(colors.chipInactiveBg.copy(alpha = 0.7f)),
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Box(
+              modifier =
+                Modifier
+                  .fillMaxWidth(0.30f)
+                  .height(10.dp)
+                  .clip(RoundedCornerShape(6.dp))
+                  .background(colors.chipInactiveBg.copy(alpha = 0.5f)),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun ErrorStateCard(
+  title: String,
+  message: String,
+  retryLabel: String,
+  onRetry: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val colors = LocalGroupHubColors.current
+  GlassCard(modifier = modifier.fillMaxWidth()) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(24.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.ErrorOutline,
+        contentDescription = null,
+        tint = BadgeRed,
+        modifier = Modifier.size(44.dp),
+      )
+      Spacer(modifier = Modifier.height(10.dp))
+      Text(
+        text = title,
+        color = colors.textPrimary,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+      )
+      Spacer(modifier = Modifier.height(6.dp))
+      Text(
+        text = message,
+        color = colors.textSecondary,
+        style = MaterialTheme.typography.bodyMedium,
+        textAlign = TextAlign.Center,
+      )
+      Spacer(modifier = Modifier.height(14.dp))
+      Button(
+        onClick = onRetry,
+        colors = ButtonDefaults.buttonColors(containerColor = NeonBlueStart),
+        modifier = Modifier.height(48.dp),
+      ) {
+        Text(text = retryLabel, fontWeight = FontWeight.Bold, color = Color.White)
+      }
     }
   }
 }
@@ -300,7 +439,6 @@ fun GroupHubBottomBar(
         onClick = { onSelectTab(BottomNavTab.NOTIFICATIONS) },
       )
 
-      // Center elevated glowing "+" FAB
       PressableScaleBox(
         onClick = onPublishClick,
         modifier =
@@ -419,6 +557,7 @@ private fun BottomBarItem(
 @Composable
 fun GroupRowCard(
   group: GroupItem,
+  categoryIconKey: String,
   formattedMemberCount: String,
   strings: AppStrings,
   onClick: () -> Unit,
@@ -444,9 +583,8 @@ fun GroupRowCard(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       GroupAvatarArt(
-        avatarKey = group.avatarKey,
-        category = group.category,
-        customImageUri = group.customImageUri,
+        iconKey = categoryIconKey,
+        imageUrl = group.imageUrl,
         size = 56.dp,
       )
 

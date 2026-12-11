@@ -8,36 +8,24 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface GroupDao {
-  @Query("SELECT * FROM groups ORDER BY sortOrder ASC")
-  fun observeAllGroups(): Flow<List<GroupEntity>>
+  @Query("SELECT * FROM favorite_groups ORDER BY savedAtMillis DESC")
+  fun observeFavorites(): Flow<List<FavoriteGroupEntity>>
 
-  @Query("SELECT * FROM groups WHERE id = :groupId LIMIT 1")
-  fun observeGroupById(groupId: String): Flow<GroupEntity?>
-
-  @Query("SELECT COUNT(*) FROM groups")
-  suspend fun countGroups(): Int
+  @Query("SELECT id FROM favorite_groups")
+  fun observeFavoriteIds(): Flow<List<String>>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
-  suspend fun insertAll(groups: List<GroupEntity>)
+  suspend fun upsertFavorite(favorite: FavoriteGroupEntity)
+
+  @Query("DELETE FROM favorite_groups WHERE id = :groupId")
+  suspend fun removeFavorite(groupId: String)
+
+  @Query("SELECT * FROM recently_viewed ORDER BY viewedAtMillis DESC LIMIT 12")
+  fun observeRecentlyViewed(): Flow<List<RecentlyViewedEntity>>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
-  suspend fun insertGroup(group: GroupEntity)
+  suspend fun upsertRecentlyViewed(item: RecentlyViewedEntity)
 
-  @Query("UPDATE groups SET isFavorite = :isFavorite WHERE id = :groupId")
-  suspend fun updateFavorite(groupId: String, isFavorite: Boolean)
-
-  @Query("SELECT * FROM alerts ORDER BY sortOrder ASC")
-  fun observeAlerts(): Flow<List<AlertEntity>>
-
-  @Query("SELECT COUNT(*) FROM alerts")
-  suspend fun countAlerts(): Int
-
-  @Insert(onConflict = OnConflictStrategy.REPLACE)
-  suspend fun insertAlerts(alerts: List<AlertEntity>)
-
-  @Query("UPDATE alerts SET isUnread = 0")
-  suspend fun markAllAlertsRead()
-
-  @Query("UPDATE alerts SET isUnread = 0 WHERE id = :alertId")
-  suspend fun markAlertRead(alertId: String)
+  @Query("DELETE FROM recently_viewed")
+  suspend fun clearRecentlyViewed()
 }

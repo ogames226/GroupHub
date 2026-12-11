@@ -25,32 +25,48 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -66,42 +83,75 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.remote.DuplicateReportException
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
+import com.example.model.CategoryItem
+import com.example.model.CountryOptions
 import com.example.model.GroupItem
 import com.example.model.GroupPlatform
+import com.example.model.ReportReason
 import com.example.model.formatMemberCount
 import com.example.ui.components.CategoryIcon3D
-import com.example.ui.components.CrownIcon3D
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GroupAvatarArt
+import com.example.ui.components.LoadingSkeletonList
 import com.example.ui.components.NeonGradientButton
+import com.example.ui.components.QrCodeImage
 import com.example.ui.components.TelegramBadgeIcon
 import com.example.ui.components.VerifiedBadgeIcon
 import com.example.ui.components.WhatsAppBadgeIcon
+import com.example.ui.theme.BadgeRed
 import com.example.ui.theme.CrownGold
 import com.example.ui.theme.LocalGroupHubColors
 import com.example.ui.theme.NeonBlueEnd
 import com.example.ui.theme.NeonBlueStart
 import com.example.ui.theme.PurpleAccentEnd
-import com.example.ui.theme.PurpleAccentStart
 import com.example.ui.theme.WhatsAppGreen
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun GroupDetailsScreen(
   group: GroupItem?,
+  categories: List<CategoryItem>,
+  similarGroups: List<GroupItem>,
   language: AppLanguage,
   strings: AppStrings,
   onBack: () -> Unit,
+  onRecordRecentlyViewed: (GroupItem) -> Unit,
+  onJoinGroup: (String) -> Unit,
   onToggleFavorite: (GroupItem) -> Unit,
+  onSubmitReport: suspend (groupId: String, groupName: String, reason: ReportReason, note: String) -> Result<Unit>,
+  onSimilarGroupClick: (GroupItem) -> Unit,
   onShowMessage: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  if (group == null) return
   val colors = LocalGroupHubColors.current
   val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+
   var menuExpanded by remember { mutableStateOf(false) }
+  var showQrDialog by remember { mutableStateOf(false) }
+  var showReportSheet by remember { mutableStateOf(false) }
+  var selectedReason by remember { mutableStateOf(ReportReason.BROKEN_LINK) }
+  var reportNote by remember { mutableStateOf("") }
+  var isSubmittingReport by remember { mutableStateOf(false) }
+
+  LaunchedEffect(group?.id) {
+    if (group != null) onRecordRecentlyViewed(group)
+  }
+
+  if (group == null) {
+    Box(modifier = modifier.fillMaxSize().statusBarsPadding().padding(16.dp)) {
+      LoadingSkeletonList(count = 3)
+    }
+    return
+  }
+
+  val category = remember(categories, group.categoryId) { categories.firstOrNull { it.id == group.categoryId } }
+  val iconKey = category?.iconKey ?: group.categoryId
+  val categoryLabel = category?.localizedName(language) ?: group.categoryId
 
   fun copyInviteLink() {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -119,6 +169,7 @@ fun GroupDetailsScreen(
   }
 
   fun openInviteLink() {
+    onJoinGroup(group.id)
     try {
       val intent = Intent(Intent.ACTION_VIEW, Uri.parse(group.inviteUrl))
       context.startActivity(intent)
@@ -136,21 +187,13 @@ fun GroupDetailsScreen(
           .verticalScroll(rememberScrollState())
           .navigationBarsPadding(),
     ) {
-      // Large Neon Hero Cover
+      // Hero Cover
       Box(
         modifier =
           Modifier
             .fillMaxWidth()
             .height(255.dp)
-            .background(
-              Brush.verticalGradient(
-                listOf(
-                  Color(0xFF0A143A),
-                  Color(0xFF281A6B),
-                  Color(0xFF134DA8),
-                )
-              )
-            ),
+            .background(Brush.verticalGradient(listOf(Color(0xFF0A143A), Color(0xFF281A6B), Color(0xFF134DA8)))),
       ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
           drawCircle(
@@ -165,7 +208,6 @@ fun GroupDetailsScreen(
           )
         }
 
-        // Top Overlay Buttons: Back, Share, More
         Row(
           modifier =
             Modifier
@@ -183,6 +225,12 @@ fun GroupDetailsScreen(
           )
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HeroCircleButton(
+              icon = Icons.Rounded.QrCode2,
+              contentDescription = strings.qrCodeLabel,
+              testTag = "details_qr_button",
+              onClick = { showQrDialog = true },
+            )
+            HeroCircleButton(
               icon = Icons.Rounded.Share,
               contentDescription = strings.shareContentDesc,
               testTag = "details_share_button",
@@ -195,16 +243,13 @@ fun GroupDetailsScreen(
                 testTag = "details_more_button",
                 onClick = { menuExpanded = true },
               )
-              DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-              ) {
+              DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                 DropdownMenuItem(
                   text = { Text(strings.favoriteToggleDesc) },
                   leadingIcon = {
                     Icon(
-                      imageVector = if (group.isFavorite) Icons.Rounded.Star else Icons.Outlined.StarOutline,
-                      contentDescription = null,
+                      if (group.isFavorite) Icons.Rounded.Star else Icons.Outlined.StarOutline,
+                      null,
                       tint = CrownGold,
                     )
                   },
@@ -214,13 +259,19 @@ fun GroupDetailsScreen(
                   },
                 )
                 DropdownMenuItem(
-                  text = { Text(strings.inviteLinkLabel) },
-                  leadingIcon = {
-                    Icon(imageVector = Icons.Rounded.ContentCopy, contentDescription = null)
-                  },
+                  text = { Text(strings.copyLinkLabel) },
+                  leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
                   onClick = {
                     menuExpanded = false
                     copyInviteLink()
+                  },
+                )
+                DropdownMenuItem(
+                  text = { Text(strings.reportButtonLabel, color = BadgeRed) },
+                  leadingIcon = { Icon(Icons.Rounded.Flag, null, tint = BadgeRed) },
+                  onClick = {
+                    menuExpanded = false
+                    showReportSheet = true
                   },
                 )
               }
@@ -228,16 +279,11 @@ fun GroupDetailsScreen(
           }
         }
 
-        // Center Hero Emblem + Title Art
         Column(
           modifier = Modifier.align(Alignment.Center).padding(top = 26.dp, start = 20.dp, end = 20.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-          if (group.avatarKey == "infinity_crown") {
-            CrownIcon3D(size = 64.dp)
-          } else {
-            CategoryIcon3D(category = group.category, size = 64.dp)
-          }
+          CategoryIcon3D(iconKey = iconKey, size = 64.dp)
           Spacer(modifier = Modifier.height(6.dp))
           Text(
             text = group.name,
@@ -258,7 +304,7 @@ fun GroupDetailsScreen(
                 .padding(horizontal = 14.dp, vertical = 4.dp),
           ) {
             Text(
-              text = "${group.category.localizedLabel(strings)} · ${if (group.platform == GroupPlatform.WHATSAPP) strings.filterWhatsApp else strings.filterTelegram}",
+              text = "$categoryLabel · ${if (group.platform == GroupPlatform.WHATSAPP) strings.filterWhatsApp else strings.filterTelegram}",
               color = Color(0xFFE0F2FE),
               style = MaterialTheme.typography.labelMedium,
               fontWeight = FontWeight.SemiBold,
@@ -267,23 +313,14 @@ fun GroupDetailsScreen(
         }
       }
 
-      // Main Content Column
       Column(modifier = Modifier.padding(horizontal = 16.dp)) {
         Spacer(modifier = Modifier.height(14.dp))
 
         // Floating Info Card
         GlassCard(modifier = Modifier.fillMaxWidth()) {
           Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              GroupAvatarArt(
-                avatarKey = group.avatarKey,
-                category = group.category,
-                customImageUri = group.customImageUri,
-                size = 64.dp,
-              )
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+              GroupAvatarArt(iconKey = iconKey, imageUrl = group.imageUrl, size = 64.dp)
               Spacer(modifier = Modifier.width(12.dp))
               Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -303,12 +340,7 @@ fun GroupDetailsScreen(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                  Icon(
-                    imageVector = Icons.Outlined.Language,
-                    contentDescription = null,
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(16.dp),
-                  )
+                  Icon(Icons.Outlined.Language, null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
                   Spacer(modifier = Modifier.width(6.dp))
                   Text(
                     text = "${formatMemberCount(group.memberCount, language, strings.memberUnit)} • ${strings.visibilityPublic}",
@@ -354,12 +386,7 @@ fun GroupDetailsScreen(
                         .border(1.dp, colors.cardBorder, RoundedCornerShape(12.dp))
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                   ) {
-                    Text(
-                      text = tag,
-                      color = colors.textPrimary,
-                      style = MaterialTheme.typography.labelMedium,
-                      fontWeight = FontWeight.Medium,
-                    )
+                    Text(tag, color = colors.textPrimary, style = MaterialTheme.typography.labelMedium)
                   }
                 }
               }
@@ -369,7 +396,7 @@ fun GroupDetailsScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Join Group Gradient CTA Button
+        // Join Group Button (increments joinCount)
         val ctaGradient =
           if (group.platform == GroupPlatform.WHATSAPP) {
             listOf(Color(0xFF16A34A), WhatsAppGreen)
@@ -382,13 +409,36 @@ fun GroupDetailsScreen(
           onClick = ::openInviteLink,
           modifier = Modifier.testTag("details_join_button"),
           leadingContent = {
-            if (group.platform == GroupPlatform.WHATSAPP) {
-              WhatsAppBadgeIcon(size = 24.dp)
-            } else {
-              TelegramBadgeIcon(size = 24.dp)
-            }
+            if (group.platform == GroupPlatform.WHATSAPP) WhatsAppBadgeIcon(size = 24.dp) else TelegramBadgeIcon(size = 24.dp)
           },
         )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Quick Action Row: Copy Link | QR Code | Report
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          DetailQuickAction(
+            icon = Icons.Rounded.ContentCopy,
+            label = strings.copyLinkLabel,
+            tint = NeonBlueEnd,
+            onClick = ::copyInviteLink,
+            modifier = Modifier.weight(1f),
+          )
+          DetailQuickAction(
+            icon = Icons.Rounded.QrCode2,
+            label = strings.qrCodeLabel,
+            tint = PurpleAccentEnd,
+            onClick = { showQrDialog = true },
+            modifier = Modifier.weight(1f),
+          )
+          DetailQuickAction(
+            icon = Icons.Outlined.Flag,
+            label = strings.reportButtonLabel,
+            tint = BadgeRed,
+            onClick = { showReportSheet = true },
+            modifier = Modifier.weight(1f).testTag("details_report_button"),
+          )
+        }
 
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -399,32 +449,16 @@ fun GroupDetailsScreen(
               modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Icon(
-                imageVector = Icons.Outlined.Info,
-                contentDescription = null,
-                tint = NeonBlueEnd,
-                modifier = Modifier.size(20.dp),
-              )
+              Icon(Icons.Outlined.Info, null, tint = NeonBlueEnd, modifier = Modifier.size(20.dp))
               Spacer(modifier = Modifier.width(10.dp))
-              Text(
-                text = strings.additionalInfoTitle,
-                color = colors.textPrimary,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-              )
+              Text(strings.additionalInfoTitle, color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
             HorizontalDivider(color = colors.subtleDivider)
-            InfoDetailRow(
-              icon = Icons.Outlined.CalendarToday,
-              label = strings.createdAtLabel,
-              value = group.createdAt,
-            )
+            InfoDetailRow(Icons.Outlined.CalendarToday, strings.createdAtLabel, group.createdAtLabel)
             HorizontalDivider(color = colors.subtleDivider)
-            InfoDetailRow(
-              icon = Icons.Outlined.Language,
-              label = strings.languageLabel,
-              value = group.groupLanguage,
-            )
+            InfoDetailRow(Icons.Outlined.Language, strings.languageLabel, group.groupLanguage.uppercase())
+            HorizontalDivider(color = colors.subtleDivider)
+            InfoDetailRow(Icons.Outlined.Public, strings.countryLabel, CountryOptions.label(group.country, strings))
             HorizontalDivider(color = colors.subtleDivider)
             Row(
               modifier =
@@ -434,38 +468,188 @@ fun GroupDetailsScreen(
                   .padding(horizontal = 16.dp, vertical = 14.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Icon(
-                imageVector = Icons.Outlined.Link,
-                contentDescription = null,
-                tint = PurpleAccentEnd,
-                modifier = Modifier.size(20.dp),
-              )
+              Icon(Icons.Outlined.Link, null, tint = PurpleAccentEnd, modifier = Modifier.size(20.dp))
               Spacer(modifier = Modifier.width(12.dp))
               Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = strings.inviteLinkLabel,
-                  color = colors.textSecondary,
-                  style = MaterialTheme.typography.labelMedium,
-                )
-                Text(
-                  text = group.inviteUrl,
-                  color = NeonBlueEnd,
-                  style = MaterialTheme.typography.bodyMedium,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
+                Text(strings.inviteLinkLabel, color = colors.textSecondary, style = MaterialTheme.typography.labelMedium)
+                Text(group.inviteUrl, color = NeonBlueEnd, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
-              Icon(
-                imageVector = Icons.Rounded.ContentCopy,
-                contentDescription = strings.inviteLinkLabel,
-                tint = colors.textSecondary,
-                modifier = Modifier.size(18.dp),
-              )
+              Icon(Icons.Rounded.ContentCopy, strings.copyLinkLabel, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+            }
+          }
+        }
+
+        // Similar Groups Section
+        if (similarGroups.isNotEmpty()) {
+          Spacer(modifier = Modifier.height(18.dp))
+          Text(
+            text = strings.similarGroupsTitle,
+            color = colors.textPrimary,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(items = similarGroups, key = { "sim_${it.id}" }) { sim ->
+              val simIconKey = categories.firstOrNull { it.id == sim.categoryId }?.iconKey ?: sim.categoryId
+              GlassCard(
+                cornerRadius = 16.dp,
+                modifier = Modifier.width(190.dp).clickable { onSimilarGroupClick(sim) },
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  GroupAvatarArt(iconKey = simIconKey, imageUrl = sim.imageUrl, size = 44.dp)
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = sim.name,
+                      color = colors.textPrimary,
+                      style = MaterialTheme.typography.labelLarge,
+                      fontWeight = FontWeight.Bold,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                      text = formatMemberCount(sim.memberCount, language, strings.memberUnit),
+                      color = colors.textSecondary,
+                      style = MaterialTheme.typography.labelSmall,
+                    )
+                  }
+                }
+              }
             }
           }
         }
 
         Spacer(modifier = Modifier.height(28.dp))
+      }
+    }
+  }
+
+  // QR Code Dialog
+  if (showQrDialog) {
+    AlertDialog(
+      onDismissRequest = { showQrDialog = false },
+      containerColor = colors.surfaceElevated,
+      titleContentColor = colors.textPrimary,
+      textContentColor = colors.textPrimary,
+      title = { Text(group.name, fontWeight = FontWeight.Bold) },
+      text = {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+          QrCodeImage(content = group.inviteUrl, size = 210.dp)
+          Spacer(modifier = Modifier.height(12.dp))
+          Text(
+            text = strings.qrDialogSubtitle,
+            color = colors.textSecondary,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            copyInviteLink()
+            showQrDialog = false
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = NeonBlueStart),
+        ) {
+          Text(strings.copyLinkLabel, color = Color.White, fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showQrDialog = false }) { Text(strings.closeLabel) }
+      },
+    )
+  }
+
+  // Report Bottom Sheet
+  if (showReportSheet) {
+    ModalBottomSheet(
+      onDismissRequest = { showReportSheet = false },
+      containerColor = colors.surfaceElevated,
+      contentColor = colors.textPrimary,
+    ) {
+      Column(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+      ) {
+        Text(strings.reportSheetTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.height(10.dp))
+
+        ReportReason.entries.forEach { reason ->
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { selectedReason = reason }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            RadioButton(
+              selected = selectedReason == reason,
+              onClick = { selectedReason = reason },
+            )
+            Text(
+              text = reason.localizedLabel(strings),
+              color = colors.textPrimary,
+              style = MaterialTheme.typography.bodyLarge,
+            )
+          }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Box(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .height(84.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .background(colors.inputBg)
+              .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
+              .padding(12.dp),
+        ) {
+          if (reportNote.isEmpty()) {
+            Text(strings.reportNotePlaceholder, color = colors.textMuted, style = MaterialTheme.typography.bodyMedium)
+          }
+          BasicTextField(
+            value = reportNote,
+            onValueChange = { reportNote = it },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+            cursorBrush = SolidColor(NeonBlueEnd),
+            modifier = Modifier.fillMaxSize().testTag("report_note_input"),
+          )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+        NeonGradientButton(
+          text = strings.submitReportButton,
+          enabled = !isSubmittingReport,
+          gradientColors = listOf(BadgeRed, PurpleAccentEnd),
+          onClick = {
+            isSubmittingReport = true
+            scope.launch {
+              val res = onSubmitReport(group.id, group.name, selectedReason, reportNote)
+              isSubmittingReport = false
+              showReportSheet = false
+              res.onSuccess {
+                reportNote = ""
+                onShowMessage(strings.reportSubmittedToast)
+              }.onFailure { err ->
+                val msg = if (err is DuplicateReportException) strings.reportDuplicateError else (err.localizedMessage ?: strings.errorTitle)
+                onShowMessage(msg)
+              }
+            }
+          },
+          modifier = Modifier.testTag("submit_report_button"),
+        )
+        Spacer(modifier = Modifier.height(22.dp))
       }
     }
   }
@@ -489,12 +673,39 @@ private fun HeroCircleButton(
         .testTag(testTag),
     contentAlignment = Alignment.Center,
   ) {
-    Icon(
-      imageVector = icon,
-      contentDescription = contentDescription,
-      tint = Color.White,
-      modifier = Modifier.size(22.dp),
-    )
+    Icon(icon, contentDescription, tint = Color.White, modifier = Modifier.size(22.dp))
+  }
+}
+
+@Composable
+private fun DetailQuickAction(
+  icon: ImageVector,
+  label: String,
+  tint: Color,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val colors = LocalGroupHubColors.current
+  GlassCard(
+    cornerRadius = 14.dp,
+    modifier = modifier.height(48.dp).clickable(onClick = onClick),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.Center,
+    ) {
+      Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
+      Spacer(modifier = Modifier.width(5.dp))
+      Text(
+        text = label,
+        color = colors.textPrimary,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
   }
 }
 
@@ -509,26 +720,12 @@ private fun InfoDetailRow(
     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Icon(
-      imageVector = icon,
-      contentDescription = null,
-      tint = NeonBlueEnd,
-      modifier = Modifier.size(20.dp),
-    )
+    Icon(icon, null, tint = NeonBlueEnd, modifier = Modifier.size(20.dp))
     Spacer(modifier = Modifier.width(12.dp))
     Column {
-      Text(
-        text = label,
-        color = colors.textSecondary,
-        style = MaterialTheme.typography.labelMedium,
-      )
+      Text(label, color = colors.textSecondary, style = MaterialTheme.typography.labelMedium)
       Spacer(modifier = Modifier.height(2.dp))
-      Text(
-        text = value,
-        color = colors.textPrimary,
-        style = MaterialTheme.typography.bodyLarge,
-        fontWeight = FontWeight.Medium,
-      )
+      Text(value, color = colors.textPrimary, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
     }
   }
 }

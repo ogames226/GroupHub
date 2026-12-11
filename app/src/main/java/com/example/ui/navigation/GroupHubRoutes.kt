@@ -15,3 +15,7 @@ import kotlinx.serialization.Serializable
 @Serializable object PublishGroupRoute
 
 @Serializable data class GroupDetailsRoute(val groupId: String)
+
+@Serializable object AdminLoginRoute
+
+@Serializable object AdminPanelRoute

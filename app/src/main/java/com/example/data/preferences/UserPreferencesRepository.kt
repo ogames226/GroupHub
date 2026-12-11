@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.i18n.AppLanguage
 import com.example.model.NotificationMode
@@ -26,6 +27,7 @@ class UserPreferencesRepository(private val context: Context) {
     val NOTIFICATION_TONE = stringPreferencesKey("notification_tone")
     val SAFE_LINK_CHECK = booleanPreferencesKey("safe_link_check")
     val HIDE_MODERATOR_BADGE = booleanPreferencesKey("hide_moderator_badge")
+    val READ_ANNOUNCEMENTS = stringSetPreferencesKey("read_announcement_ids")
   }
 
   val preferencesFlow: Flow<UserPreferences> =
@@ -39,6 +41,7 @@ class UserPreferencesRepository(private val context: Context) {
         notificationTone = NotificationTone.fromId(prefs[Keys.NOTIFICATION_TONE] ?: "pulse"),
         safeLinkCheckEnabled = prefs[Keys.SAFE_LINK_CHECK] ?: true,
         hideModeratorBadge = prefs[Keys.HIDE_MODERATOR_BADGE] ?: false,
+        readAnnouncementIds = prefs[Keys.READ_ANNOUNCEMENTS] ?: emptySet(),
       )
     }
 
@@ -72,5 +75,19 @@ class UserPreferencesRepository(private val context: Context) {
 
   suspend fun setHideModeratorBadge(enabled: Boolean) {
     context.dataStore.edit { it[Keys.HIDE_MODERATOR_BADGE] = enabled }
+  }
+
+  suspend fun markAnnouncementRead(id: String) {
+    context.dataStore.edit { prefs ->
+      val current = prefs[Keys.READ_ANNOUNCEMENTS] ?: emptySet()
+      prefs[Keys.READ_ANNOUNCEMENTS] = current + id
+    }
+  }
+
+  suspend fun markAllAnnouncementsRead(ids: Collection<String>) {
+    context.dataStore.edit { prefs ->
+      val current = prefs[Keys.READ_ANNOUNCEMENTS] ?: emptySet()
+      prefs[Keys.READ_ANNOUNCEMENTS] = current + ids
+    }
   }
 }

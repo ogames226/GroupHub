@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -58,9 +59,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
+import com.example.model.AuthState
 import com.example.model.UserPreferences
 import com.example.ui.components.CrownIcon3D
 import com.example.ui.components.GlassCard
+import com.example.ui.theme.CrownGold
 import com.example.ui.theme.LocalGroupHubColors
 import com.example.ui.theme.NeonBlueEnd
 import com.example.ui.theme.NeonBlueStart
@@ -71,12 +74,14 @@ import com.example.ui.theme.PurpleAccentStart
 @Composable
 fun SettingsScreen(
   preferences: UserPreferences,
+  authState: AuthState,
   strings: AppStrings,
+  onOpenAdmin: () -> Unit,
   onSelectLanguage: (AppLanguage) -> Unit,
   onToggleDarkMode: (Boolean) -> Unit,
   onToggleSafeLinks: (Boolean) -> Unit,
   onToggleHideBadge: (Boolean) -> Unit,
-  onClearSearchHistory: () -> Unit,
+  onClearHistory: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val colors = LocalGroupHubColors.current
@@ -96,7 +101,6 @@ fun SettingsScreen(
     ) {
       Spacer(modifier = Modifier.height(10.dp))
 
-      // Top Title Bar
       Row(
         modifier = Modifier.fillMaxWidth().height(48.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -109,22 +113,14 @@ fun SettingsScreen(
           style = MaterialTheme.typography.titleLarge,
           fontWeight = FontWeight.Bold,
         )
-        Icon(
-          imageVector = Icons.Outlined.Settings,
-          contentDescription = null,
-          tint = colors.textPrimary,
-          modifier = Modifier.size(28.dp),
-        )
+        Icon(Icons.Outlined.Settings, null, tint = colors.textPrimary, modifier = Modifier.size(28.dp))
       }
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      // Profile Card: Houssam Prime + HP Neon Avatar Ring + Crown
+      // Profile Card (reflects real auth state without hardcoded persona)
       GlassCard(modifier = Modifier.fillMaxWidth()) {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(16.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Row(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
           Box(contentAlignment = Alignment.TopCenter) {
             Box(
               modifier =
@@ -133,28 +129,19 @@ fun SettingsScreen(
                   .size(64.dp)
                   .shadow(12.dp, CircleShape, ambientColor = NeonBlueStart, spotColor = PurpleAccentEnd)
                   .clip(CircleShape)
-                  .background(
-                    Brush.linearGradient(listOf(Color(0xFF0E1B42), Color(0xFF281959)))
-                  )
-                  .border(
-                    width = 2.5.dp,
-                    brush = Brush.linearGradient(listOf(NeonBlueEnd, PurpleAccentEnd)),
-                    shape = CircleShape,
-                  ),
+                  .background(Brush.linearGradient(listOf(Color(0xFF0E1B42), Color(0xFF281959))))
+                  .border(2.5.dp, Brush.linearGradient(listOf(NeonBlueEnd, PurpleAccentEnd)), CircleShape),
               contentAlignment = Alignment.Center,
             ) {
               Text(
-                text = "HP",
+                text = if (authState.isAdmin) "AD" else "GH",
                 color = Color.White,
-                fontSize = 22.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.ExtraBold,
               )
             }
-            if (!preferences.hideModeratorBadge) {
-              CrownIcon3D(
-                size = 24.dp,
-                modifier = Modifier.offset(y = (-4).dp),
-              )
+            if (authState.isAdmin && !preferences.hideModeratorBadge) {
+              CrownIcon3D(size = 24.dp, modifier = Modifier.offset(y = (-4).dp))
             }
           }
 
@@ -163,19 +150,19 @@ fun SettingsScreen(
           Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Text(
-                text = strings.profileName,
+                text = authState.email ?: strings.profileName,
                 color = colors.textPrimary,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
               )
-              if (!preferences.hideModeratorBadge) {
+              if (authState.isAdmin && !preferences.hideModeratorBadge) {
                 Spacer(modifier = Modifier.width(6.dp))
                 CrownIcon3D(size = 20.dp)
               }
             }
             Spacer(modifier = Modifier.height(3.dp))
             Text(
-              text = strings.profileRole,
+              text = if (authState.isAdmin) strings.profileAdminRole else strings.profileGuestRole,
               color = colors.textSecondary,
               style = MaterialTheme.typography.bodyMedium,
             )
@@ -185,9 +172,20 @@ fun SettingsScreen(
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      // Settings Menu Rows Card
+      // Settings Menu Rows
       GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxWidth()) {
+          // Admin Entry Row
+          SettingsRowItem(
+            icon = Icons.Rounded.AdminPanelSettings,
+            iconTint = CrownGold,
+            title = strings.settingsAdmin,
+            valueLabel = if (authState.isAdmin) strings.settingsAdminPanelHint else strings.settingsAdminLoginHint,
+            testTag = "settings_admin_row",
+            onClick = onOpenAdmin,
+          )
+          HorizontalDivider(color = colors.subtleDivider)
+
           SettingsRowItem(
             icon = Icons.Outlined.Language,
             iconTint = PurpleAccentEnd,
@@ -198,7 +196,6 @@ fun SettingsScreen(
           )
           HorizontalDivider(color = colors.subtleDivider)
 
-          // Appearance / Dark Mode Row with live toggle
           Row(
             modifier =
               Modifier
@@ -209,33 +206,15 @@ fun SettingsScreen(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Box(
-              modifier =
-                Modifier
-                  .size(38.dp)
-                  .clip(RoundedCornerShape(11.dp))
-                  .background(PurpleAccentStart.copy(alpha = 0.18f)),
+              modifier = Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(PurpleAccentStart.copy(alpha = 0.18f)),
               contentAlignment = Alignment.Center,
             ) {
-              Icon(
-                imageVector = Icons.Rounded.DarkMode,
-                contentDescription = null,
-                tint = PurpleAccentEnd,
-                modifier = Modifier.size(21.dp),
-              )
+              Icon(Icons.Rounded.DarkMode, null, tint = PurpleAccentEnd, modifier = Modifier.size(21.dp))
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = strings.settingsAppearance,
-                color = colors.textPrimary,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-              )
-              Text(
-                text = if (preferences.darkMode) strings.darkModeLabel else strings.lightModeLabel,
-                color = colors.textSecondary,
-                style = MaterialTheme.typography.bodyMedium,
-              )
+              Text(strings.settingsAppearance, color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+              Text(if (preferences.darkMode) strings.darkModeLabel else strings.lightModeLabel, color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
             }
             Switch(
               checked = preferences.darkMode,
@@ -274,7 +253,6 @@ fun SettingsScreen(
 
       Spacer(modifier = Modifier.height(16.dp))
 
-      // Purple Gradient GroupHub Footer Banner
       val bannerShape = RoundedCornerShape(20.dp)
       Box(
         modifier =
@@ -282,11 +260,7 @@ fun SettingsScreen(
             .fillMaxWidth()
             .shadow(14.dp, bannerShape, ambientColor = PurpleAccentStart, spotColor = PurpleAccentEnd)
             .clip(bannerShape)
-            .background(
-              Brush.horizontalGradient(
-                listOf(Color(0xFF282068), Color(0xFF6B2ED8), Color(0xFF9C3CF0))
-              )
-            )
+            .background(Brush.horizontalGradient(listOf(Color(0xFF282068), Color(0xFF6B2ED8), Color(0xFF9C3CF0))))
             .border(1.dp, Color.White.copy(alpha = 0.2f), bannerShape)
             .padding(horizontal = 20.dp, vertical = 18.dp),
       ) {
@@ -298,17 +272,8 @@ fun SettingsScreen(
           CrownIcon3D(size = 38.dp)
           Spacer(modifier = Modifier.width(14.dp))
           Column {
-            Text(
-              text = strings.appName,
-              color = Color.White,
-              fontSize = 22.sp,
-              fontWeight = FontWeight.ExtraBold,
-            )
-            Text(
-              text = strings.tagline,
-              color = Color(0xFFE9D5FF),
-              style = MaterialTheme.typography.bodyMedium,
-            )
+            Text(strings.appName, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+            Text(strings.tagline, color = Color(0xFFE9D5FF), style = MaterialTheme.typography.bodyMedium)
           }
         }
       }
@@ -317,7 +282,6 @@ fun SettingsScreen(
     }
   }
 
-  // Language Picker Bottom Sheet
   if (showLanguageSheet) {
     ModalBottomSheet(
       onDismissRequest = { showLanguageSheet = false },
@@ -325,11 +289,7 @@ fun SettingsScreen(
       contentColor = colors.textPrimary,
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-        Text(
-          text = strings.selectLanguageTitle,
-          style = MaterialTheme.typography.titleLarge,
-          fontWeight = FontWeight.Bold,
-        )
+        Text(strings.selectLanguageTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(12.dp))
         AppLanguage.entries.forEach { lang ->
           val selected = preferences.language == lang
@@ -346,20 +306,8 @@ fun SettingsScreen(
                 .testTag("language_option_${lang.code}"),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Text(
-              text = lang.nativeLabel,
-              color = colors.textPrimary,
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-              modifier = Modifier.weight(1f),
-            )
-            if (selected) {
-              Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = null,
-                tint = NeonBlueEnd,
-              )
-            }
+            Text(lang.nativeLabel, color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1f))
+            if (selected) Icon(Icons.Rounded.Check, null, tint = NeonBlueEnd)
           }
         }
         Spacer(modifier = Modifier.height(20.dp))
@@ -367,7 +315,6 @@ fun SettingsScreen(
     }
   }
 
-  // Privacy & Security Bottom Sheet
   if (showPrivacySheet) {
     ModalBottomSheet(
       onDismissRequest = { showPrivacySheet = false },
@@ -375,75 +322,40 @@ fun SettingsScreen(
       contentColor = colors.textPrimary,
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-        Text(
-          text = strings.settingsPrivacy,
-          style = MaterialTheme.typography.titleLarge,
-          fontWeight = FontWeight.Bold,
-        )
+        Text(strings.settingsPrivacy, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(12.dp))
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
           Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = strings.privacySafeLinks,
-              color = colors.textPrimary,
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-              text = strings.privacySafeLinksSub,
-              color = colors.textSecondary,
-              style = MaterialTheme.typography.bodyMedium,
-            )
+            Text(strings.privacySafeLinks, color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(strings.privacySafeLinksSub, color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
           }
-          Switch(
-            checked = preferences.safeLinkCheckEnabled,
-            onCheckedChange = onToggleSafeLinks,
-          )
+          Switch(checked = preferences.safeLinkCheckEnabled, onCheckedChange = onToggleSafeLinks)
         }
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
           Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = strings.privacyHideBadge,
-              color = colors.textPrimary,
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-              text = strings.privacyHideBadgeSub,
-              color = colors.textSecondary,
-              style = MaterialTheme.typography.bodyMedium,
-            )
+            Text(strings.privacyHideBadge, color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(strings.privacyHideBadgeSub, color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
           }
-          Switch(
-            checked = preferences.hideModeratorBadge,
-            onCheckedChange = onToggleHideBadge,
-          )
+          Switch(checked = preferences.hideModeratorBadge, onCheckedChange = onToggleHideBadge)
         }
         Spacer(modifier = Modifier.height(10.dp))
         Button(
           onClick = {
-            onClearSearchHistory()
+            onClearHistory()
             showPrivacySheet = false
           },
           colors = ButtonDefaults.buttonColors(containerColor = NeonBlueStart),
           modifier = Modifier.fillMaxWidth().height(48.dp),
         ) {
-          Icon(imageVector = Icons.Rounded.DeleteOutline, contentDescription = null)
+          Icon(Icons.Rounded.DeleteOutline, null)
           Spacer(modifier = Modifier.width(8.dp))
-          Text(text = strings.privacyClearSearches, fontWeight = FontWeight.Bold)
+          Text(strings.privacyClearSearches, fontWeight = FontWeight.Bold)
         }
         Spacer(modifier = Modifier.height(20.dp))
       }
     }
   }
 
-  // About Bottom Sheet
   if (showAboutSheet) {
     ModalBottomSheet(
       onDismissRequest = { showAboutSheet = false },
@@ -456,28 +368,12 @@ fun SettingsScreen(
       ) {
         CrownIcon3D(size = 48.dp)
         Spacer(modifier = Modifier.height(10.dp))
-        Text(
-          text = strings.appName,
-          style = MaterialTheme.typography.titleLarge,
-          fontWeight = FontWeight.ExtraBold,
-        )
-        Text(
-          text = strings.tagline,
-          color = NeonBlueEnd,
-          style = MaterialTheme.typography.labelLarge,
-        )
+        Text(strings.appName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+        Text(strings.tagline, color = NeonBlueEnd, style = MaterialTheme.typography.labelLarge)
         Spacer(modifier = Modifier.height(10.dp))
-        Text(
-          text = strings.aboutDescription,
-          color = colors.textSecondary,
-          style = MaterialTheme.typography.bodyLarge,
-        )
+        Text(strings.aboutDescription, color = colors.textSecondary, style = MaterialTheme.typography.bodyLarge)
         Spacer(modifier = Modifier.height(10.dp))
-        Text(
-          text = strings.aboutVersionLabel,
-          color = colors.textMuted,
-          style = MaterialTheme.typography.labelMedium,
-        )
+        Text(strings.aboutVersionLabel, color = colors.textMuted, style = MaterialTheme.typography.labelMedium)
         Spacer(modifier = Modifier.height(20.dp))
       }
     }
@@ -504,41 +400,17 @@ private fun SettingsRowItem(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Box(
-      modifier =
-        Modifier
-          .size(38.dp)
-          .clip(RoundedCornerShape(11.dp))
-          .background(iconTint.copy(alpha = 0.16f)),
+      modifier = Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(iconTint.copy(alpha = 0.16f)),
       contentAlignment = Alignment.Center,
     ) {
-      Icon(
-        imageVector = icon,
-        contentDescription = null,
-        tint = iconTint,
-        modifier = Modifier.size(21.dp),
-      )
+      Icon(icon, null, tint = iconTint, modifier = Modifier.size(21.dp))
     }
     Spacer(modifier = Modifier.width(12.dp))
-    Text(
-      text = title,
-      color = colors.textPrimary,
-      style = MaterialTheme.typography.titleMedium,
-      fontWeight = FontWeight.SemiBold,
-      modifier = Modifier.weight(1f),
-    )
+    Text(title, color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
     if (valueLabel != null) {
-      Text(
-        text = valueLabel,
-        color = colors.textSecondary,
-        style = MaterialTheme.typography.bodyMedium,
-      )
+      Text(valueLabel, color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
       Spacer(modifier = Modifier.width(6.dp))
     }
-    Icon(
-      imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-      contentDescription = null,
-      tint = colors.textMuted,
-      modifier = Modifier.size(20.dp),
-    )
+    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = colors.textMuted, modifier = Modifier.size(20.dp))
   }
 }

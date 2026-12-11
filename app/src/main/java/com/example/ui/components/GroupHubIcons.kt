@@ -1,19 +1,34 @@
 package com.example.ui.components
 
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BusinessCenter
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FlightTakeoff
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Newspaper
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,18 +38,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.example.R
-import com.example.model.GroupCategory
 import com.example.ui.theme.CrownGold
 import com.example.ui.theme.CrownGoldLight
 import com.example.ui.theme.NeonBlueEnd
@@ -44,6 +59,9 @@ import com.example.ui.theme.PurpleAccentStart
 import com.example.ui.theme.TelegramBlue
 import com.example.ui.theme.VerifiedBlue
 import com.example.ui.theme.WhatsAppGreen
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
 
 @Composable
 fun WhatsAppBadgeIcon(
@@ -57,13 +75,7 @@ fun WhatsAppBadgeIcon(
     val cy = h * 0.47f
     val r = w * 0.42f
 
-    // Outer white ring & green circle
-    drawCircle(
-      color = Color.White,
-      radius = r * 1.08f,
-      center = Offset(cx, cy),
-    )
-    // Speech tail
+    drawCircle(color = Color.White, radius = r * 1.08f, center = Offset(cx, cy))
     val tailPath =
       Path().apply {
         moveTo(cx - r * 0.72f, cy + r * 0.55f)
@@ -87,7 +99,6 @@ fun WhatsAppBadgeIcon(
       }
     drawPath(innerTail, color = WhatsAppGreen)
 
-    // Handset silhouette
     val phonePath =
       Path().apply {
         moveTo(cx - r * 0.38f, cy - r * 0.36f)
@@ -196,14 +207,12 @@ fun CrownIcon3D(
       color = Color(0xFFFFF3B0),
       style = Stroke(width = w * 0.04f, join = StrokeJoin.Round),
     )
-    // Band at base
     drawRoundRect(
       color = Color(0xFFB45309),
       topLeft = Offset(w * 0.14f, h * 0.78f),
       size = Size(w * 0.72f, h * 0.12f),
       cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
     )
-    // Center diamond gem
     val diamond =
       Path().apply {
         moveTo(w * 0.50f, h * 0.44f)
@@ -225,7 +234,6 @@ fun RocketIllustration3D(
     val w = this.size.width
     val h = this.size.height
 
-    // Soft glow behind rocket
     drawCircle(
       brush =
         Brush.radialGradient(
@@ -238,7 +246,6 @@ fun RocketIllustration3D(
     )
 
     rotate(degrees = -38f, pivot = Offset(w * 0.52f, h * 0.48f)) {
-      // Exhaust flame
       val flameOuter =
         Path().apply {
           moveTo(w * 0.42f, h * 0.66f)
@@ -250,7 +257,6 @@ fun RocketIllustration3D(
         brush = Brush.verticalGradient(listOf(Color(0xFFFFD166), Color(0xFFFF6B35), Color(0xFFE63946))),
       )
 
-      // Left & right fins
       val leftFin =
         Path().apply {
           moveTo(w * 0.36f, h * 0.48f)
@@ -269,7 +275,6 @@ fun RocketIllustration3D(
         }
       drawPath(rightFin, brush = Brush.linearGradient(listOf(NeonBlueEnd, PurpleAccentEnd)))
 
-      // Rocket body
       val body =
         Path().apply {
           moveTo(w * 0.52f, h * 0.12f)
@@ -283,7 +288,6 @@ fun RocketIllustration3D(
         brush = Brush.linearGradient(listOf(Color(0xFFF8FAFF), Color(0xFFBFD8FF), Color(0xFF7CA7F8))),
       )
 
-      // Nose cone tip
       val nose =
         Path().apply {
           moveTo(w * 0.52f, h * 0.12f)
@@ -294,7 +298,6 @@ fun RocketIllustration3D(
         }
       drawPath(nose, brush = Brush.linearGradient(listOf(Color(0xFFFF5E7E), PurpleAccentEnd)))
 
-      // Porthole window
       drawCircle(color = Color(0xFF1E3A8A), radius = w * 0.095f, center = Offset(w * 0.52f, h * 0.43f))
       drawCircle(
         brush = Brush.radialGradient(listOf(Color(0xFF7DD3FC), NeonBlueStart)),
@@ -303,7 +306,6 @@ fun RocketIllustration3D(
       )
     }
 
-    // Sparkles
     drawCircle(Color(0xFF7DD3FC), radius = w * 0.03f, center = Offset(w * 0.18f, h * 0.34f))
     drawCircle(Color(0xFFD8B4FE), radius = w * 0.025f, center = Offset(w * 0.82f, h * 0.24f))
     drawCircle(Color.White, radius = w * 0.02f, center = Offset(w * 0.25f, h * 0.72f))
@@ -347,7 +349,6 @@ fun PeoplePlusIcon3D(
   Canvas(modifier = modifier.size(size)) {
     val w = this.size.width
     val h = this.size.height
-    // Back person
     drawCircle(
       brush = Brush.verticalGradient(listOf(Color(0xFF93C5FD), NeonBlueStart)),
       radius = w * 0.13f,
@@ -359,7 +360,6 @@ fun PeoplePlusIcon3D(
       size = Size(w * 0.34f, h * 0.28f),
       cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
     )
-    // Main front person
     drawCircle(
       brush = Brush.verticalGradient(listOf(Color(0xFFE0F2FE), NeonBlueEnd)),
       radius = w * 0.16f,
@@ -371,7 +371,6 @@ fun PeoplePlusIcon3D(
       size = Size(w * 0.44f, h * 0.32f),
       cornerRadius = CornerRadius(w * 0.20f, w * 0.20f),
     )
-    // Plus badge
     val px = w * 0.80f
     val py = h * 0.34f
     drawLine(
@@ -391,257 +390,255 @@ fun PeoplePlusIcon3D(
   }
 }
 
+data class CategoryVisualTheme(
+  val darkBg: List<Color>,
+  val lightBg: List<Color>,
+  val accent: Color,
+)
+
+fun categoryVisualTheme(iconKey: String): CategoryVisualTheme =
+  when (iconKey.lowercase()) {
+    "games" -> CategoryVisualTheme(listOf(Color(0xFF1F164D), Color(0xFF33186B)), listOf(Color(0xFFF3E8FF), Color(0xFFE9D5FF)), Color(0xFF9333EA))
+    "apps" -> CategoryVisualTheme(listOf(Color(0xFF0B2F2B), Color(0xFF0F4D3F)), listOf(Color(0xFFDCFCE7), Color(0xFFBBF7D0)), Color(0xFF16A34A))
+    "movies" -> CategoryVisualTheme(listOf(Color(0xFF3F1224), Color(0xFF6B182E)), listOf(Color(0xFFFEE2E2), Color(0xFFFECACA)), Color(0xFFEF4444))
+    "series" -> CategoryVisualTheme(listOf(Color(0xFF3A163D), Color(0xFF6D28D9)), listOf(Color(0xFFF3E8FF), Color(0xFFDDD6FE)), Color(0xFFA855F7))
+    "anime" -> CategoryVisualTheme(listOf(Color(0xFF42210E), Color(0xFF6E3514)), listOf(Color(0xFFFFEDD5), Color(0xFFFED7AA)), Color(0xFFF97316))
+    "tech" -> CategoryVisualTheme(listOf(Color(0xFF0A2E44), Color(0xFF0F4D6B)), listOf(Color(0xFFCFFAFE), Color(0xFFA5F3FC)), Color(0xFF06B6D4))
+    "programming" -> CategoryVisualTheme(listOf(Color(0xFF0F2547), Color(0xFF1D4ED8)), listOf(Color(0xFFDBEAFE), Color(0xFFBFDBFE)), Color(0xFF3B82F6))
+    "education" -> CategoryVisualTheme(listOf(Color(0xFF1E293B), Color(0xFF0369A1)), listOf(Color(0xFFE0F2FE), Color(0xFFBAE6FD)), Color(0xFF0EA5E9))
+    "jobs" -> CategoryVisualTheme(listOf(Color(0xFF2B2111), Color(0xFF854D0E)), listOf(Color(0xFFFEF3C7), Color(0xFFFDE68A)), Color(0xFFEAB308))
+    "sports" -> CategoryVisualTheme(listOf(Color(0xFF0D2457), Color(0xFF153B8A)), listOf(Color(0xFFDBEAFE), Color(0xFFBFDBFE)), Color(0xFF3B82F6))
+    "news" -> CategoryVisualTheme(listOf(Color(0xFF311B2E), Color(0xFF9F1239)), listOf(Color(0xFFFFE4E6), Color(0xFFFECDD3)), Color(0xFFF43F5E))
+    "business" -> CategoryVisualTheme(listOf(Color(0xFF162447), Color(0xFF1F4068)), listOf(Color(0xFFE0E7FF), Color(0xFFC7D2FE)), Color(0xFF6366F1))
+    "shopping" -> CategoryVisualTheme(listOf(Color(0xFF3B1239), Color(0xFF9D174D)), listOf(Color(0xFFFCE7F3), Color(0xFFFBCFE8)), Color(0xFFEC4899))
+    "cars" -> CategoryVisualTheme(listOf(Color(0xFF27272A), Color(0xFFDC2626)), listOf(Color(0xFFFEE2E2), Color(0xFFFCA5A5)), Color(0xFFEF4444))
+    "travel" -> CategoryVisualTheme(listOf(Color(0xFF0C2D48), Color(0xFF0284C7)), listOf(Color(0xFFE0F2FE), Color(0xFFBAE6FD)), Color(0xFF38BDF8))
+    "cooking" -> CategoryVisualTheme(listOf(Color(0xFF3E1C0A), Color(0xFFC2410C)), listOf(Color(0xFFFFEDD5), Color(0xFFFED7AA)), Color(0xFFEA580C))
+    "health" -> CategoryVisualTheme(listOf(Color(0xFF09362C), Color(0xFF059669)), listOf(Color(0xFFD1FAE5), Color(0xFFA7F3D0)), Color(0xFF10B981))
+    "design" -> CategoryVisualTheme(listOf(Color(0xFF36124A), Color(0xFFA21CAF)), listOf(Color(0xFFFAE8FF), Color(0xFFF5D0FE)), Color(0xFFD946EF))
+    "religion" -> CategoryVisualTheme(listOf(Color(0xFF0B3529), Color(0xFF047857)), listOf(Color(0xFFECFDF5), Color(0xFFA7F3D0)), Color(0xFF10B981))
+    "entertainment" -> CategoryVisualTheme(listOf(Color(0xFF3D133C), Color(0xFF661A5D)), listOf(Color(0xFFFCE7F3), Color(0xFFFBCFE8)), Color(0xFFEC4899))
+    else -> CategoryVisualTheme(listOf(Color(0xFF0C312D), Color(0xFF104F45)), listOf(Color(0xFFD1FAE5), Color(0xFFA7F3D0)), Color(0xFF10B981))
+  }
+
 @Composable
 fun CategoryIcon3D(
-  category: GroupCategory,
+  iconKey: String,
   modifier: Modifier = Modifier,
   size: Dp = 54.dp,
 ) {
-  Canvas(modifier = modifier.size(size)) {
-    val w = this.size.width
-    val h = this.size.height
-
-    when (category) {
-      GroupCategory.GAMES -> {
-        // Purple 3D Gamepad
-        drawCircle(
-          brush = Brush.radialGradient(listOf(Color(0x55A855F7), Color.Transparent)),
-          radius = w * 0.52f,
-          center = Offset(w * 0.5f, h * 0.5f),
-        )
-        val pad =
-          Path().apply {
-            moveTo(w * 0.24f, h * 0.34f)
-            lineTo(w * 0.76f, h * 0.34f)
-            quadraticTo(w * 0.92f, h * 0.36f, w * 0.90f, h * 0.64f)
-            quadraticTo(w * 0.86f, h * 0.80f, w * 0.72f, h * 0.74f)
-            lineTo(w * 0.62f, h * 0.62f)
-            lineTo(w * 0.38f, h * 0.62f)
-            lineTo(w * 0.28f, h * 0.74f)
-            quadraticTo(w * 0.14f, h * 0.80f, w * 0.10f, h * 0.64f)
-            quadraticTo(w * 0.08f, h * 0.36f, w * 0.24f, h * 0.34f)
-            close()
+  val key = iconKey.lowercase()
+  when (key) {
+    "games", "apps", "movies", "anime", "tech", "general", "entertainment", "sports" -> {
+      Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        when (key) {
+          "games" -> {
+            drawCircle(
+              brush = Brush.radialGradient(listOf(Color(0x55A855F7), Color.Transparent)),
+              radius = w * 0.52f,
+              center = Offset(w * 0.5f, h * 0.5f),
+            )
+            val pad =
+              Path().apply {
+                moveTo(w * 0.24f, h * 0.34f)
+                lineTo(w * 0.76f, h * 0.34f)
+                quadraticTo(w * 0.92f, h * 0.36f, w * 0.90f, h * 0.64f)
+                quadraticTo(w * 0.86f, h * 0.80f, w * 0.72f, h * 0.74f)
+                lineTo(w * 0.62f, h * 0.62f)
+                lineTo(w * 0.38f, h * 0.62f)
+                lineTo(w * 0.28f, h * 0.74f)
+                quadraticTo(w * 0.14f, h * 0.80f, w * 0.10f, h * 0.64f)
+                quadraticTo(w * 0.08f, h * 0.36f, w * 0.24f, h * 0.34f)
+                close()
+              }
+            drawPath(pad, brush = Brush.verticalGradient(listOf(Color(0xFFC084FC), Color(0xFF7E22CE))))
+            drawLine(Color(0xFF3B0764), Offset(w * 0.28f, h * 0.44f), Offset(w * 0.28f, h * 0.56f), strokeWidth = w * 0.055f, cap = StrokeCap.Round)
+            drawLine(Color(0xFF3B0764), Offset(w * 0.22f, h * 0.50f), Offset(w * 0.34f, h * 0.50f), strokeWidth = w * 0.055f, cap = StrokeCap.Round)
+            drawCircle(Color(0xFFFDE047), radius = w * 0.036f, center = Offset(w * 0.70f, h * 0.43f))
+            drawCircle(Color(0xFF4ADE80), radius = w * 0.036f, center = Offset(w * 0.70f, h * 0.56f))
+            drawCircle(Color(0xFF60A5FA), radius = w * 0.036f, center = Offset(w * 0.63f, h * 0.50f))
+            drawCircle(Color(0xFFF472B6), radius = w * 0.036f, center = Offset(w * 0.77f, h * 0.50f))
           }
-        drawPath(pad, brush = Brush.verticalGradient(listOf(Color(0xFFC084FC), Color(0xFF7E22CE))))
-        // D-pad
-        drawLine(Color(0xFF3B0764), Offset(w * 0.28f, h * 0.44f), Offset(w * 0.28f, h * 0.56f), strokeWidth = w * 0.055f, cap = StrokeCap.Round)
-        drawLine(Color(0xFF3B0764), Offset(w * 0.22f, h * 0.50f), Offset(w * 0.34f, h * 0.50f), strokeWidth = w * 0.055f, cap = StrokeCap.Round)
-        // Action buttons
-        drawCircle(Color(0xFFFDE047), radius = w * 0.036f, center = Offset(w * 0.70f, h * 0.43f))
-        drawCircle(Color(0xFF4ADE80), radius = w * 0.036f, center = Offset(w * 0.70f, h * 0.56f))
-        drawCircle(Color(0xFF60A5FA), radius = w * 0.036f, center = Offset(w * 0.63f, h * 0.50f))
-        drawCircle(Color(0xFFF472B6), radius = w * 0.036f, center = Offset(w * 0.77f, h * 0.50f))
+          "apps" -> {
+            drawCircle(brush = Brush.radialGradient(listOf(Color(0x5522C55E), Color.Transparent)), radius = w * 0.52f, center = Offset(w * 0.5f, h * 0.54f))
+            drawLine(Color(0xFF4ADE80), Offset(w * 0.34f, h * 0.22f), Offset(w * 0.40f, h * 0.34f), strokeWidth = w * 0.045f, cap = StrokeCap.Round)
+            drawLine(Color(0xFF4ADE80), Offset(w * 0.66f, h * 0.22f), Offset(w * 0.60f, h * 0.34f), strokeWidth = w * 0.045f, cap = StrokeCap.Round)
+            drawArc(
+              brush = Brush.verticalGradient(listOf(Color(0xFF86EFAC), Color(0xFF16A34A))),
+              startAngle = 180f,
+              sweepAngle = 180f,
+              useCenter = true,
+              topLeft = Offset(w * 0.22f, h * 0.30f),
+              size = Size(w * 0.56f, h * 0.54f),
+            )
+            drawRoundRect(
+              brush = Brush.verticalGradient(listOf(Color(0xFF4ADE80), Color(0xFF15803D))),
+              topLeft = Offset(w * 0.22f, h * 0.59f),
+              size = Size(w * 0.56f, h * 0.22f),
+              cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+            )
+            drawCircle(Color(0xFF052E16), radius = w * 0.042f, center = Offset(w * 0.38f, h * 0.45f))
+            drawCircle(Color(0xFF052E16), radius = w * 0.042f, center = Offset(w * 0.62f, h * 0.45f))
+          }
+          "movies" -> {
+            drawCircle(brush = Brush.radialGradient(listOf(Color(0x55EF4444), Color.Transparent)), radius = w * 0.52f, center = Offset(w * 0.5f, h * 0.52f))
+            drawRoundRect(
+              brush = Brush.verticalGradient(listOf(Color(0xFFF87171), Color(0xFFB91C1C))),
+              topLeft = Offset(w * 0.16f, h * 0.36f),
+              size = Size(w * 0.68f, h * 0.44f),
+              cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+            )
+            rotate(-14f, pivot = Offset(w * 0.16f, h * 0.36f)) {
+              drawRoundRect(
+                brush = Brush.horizontalGradient(listOf(Color(0xFFEF4444), Color(0xFFFCA5A5), Color(0xFFEF4444))),
+                topLeft = Offset(w * 0.16f, h * 0.21f),
+                size = Size(w * 0.68f, h * 0.13f),
+                cornerRadius = CornerRadius(w * 0.04f, w * 0.04f),
+              )
+            }
+            val play =
+              Path().apply {
+                moveTo(w * 0.43f, h * 0.48f)
+                lineTo(w * 0.62f, h * 0.58f)
+                lineTo(w * 0.43f, h * 0.68f)
+                close()
+              }
+            drawPath(play, color = Color.White)
+          }
+          "anime" -> {
+            drawCircle(brush = Brush.radialGradient(listOf(Color(0x55F97316), Color.Transparent)), radius = w * 0.52f, center = Offset(w * 0.5f, h * 0.5f))
+            drawCircle(brush = Brush.verticalGradient(listOf(Color(0xFFFDBA74), Color(0xFFEA580C))), radius = w * 0.34f, center = Offset(w * 0.5f, h * 0.52f))
+            drawCircle(color = Color(0xFFFFEDD5), radius = w * 0.21f, center = Offset(w * 0.5f, h * 0.56f))
+            val hair =
+              Path().apply {
+                moveTo(w * 0.26f, h * 0.50f)
+                lineTo(w * 0.24f, h * 0.30f)
+                lineTo(w * 0.38f, h * 0.36f)
+                lineTo(w * 0.50f, h * 0.20f)
+                lineTo(w * 0.62f, h * 0.36f)
+                lineTo(w * 0.76f, h * 0.30f)
+                lineTo(w * 0.74f, h * 0.50f)
+                lineTo(w * 0.62f, h * 0.44f)
+                lineTo(w * 0.50f, h * 0.50f)
+                lineTo(w * 0.38f, h * 0.44f)
+                close()
+              }
+            drawPath(hair, color = Color(0xFF1E293B))
+            drawCircle(color = Color(0xFFEA580C), radius = w * 0.036f, center = Offset(w * 0.42f, h * 0.58f))
+            drawCircle(color = Color(0xFFEA580C), radius = w * 0.036f, center = Offset(w * 0.58f, h * 0.58f))
+          }
+          "tech" -> {
+            drawCircle(brush = Brush.radialGradient(listOf(Color(0x5506B6D4), Color.Transparent)), radius = w * 0.52f, center = Offset(w * 0.5f, h * 0.5f))
+            val pinColor = Color(0xFF67E8F9)
+            for (i in 0..2) {
+              val p = w * (0.35f + i * 0.15f)
+              drawLine(pinColor, Offset(p, h * 0.16f), Offset(p, h * 0.28f), strokeWidth = w * 0.04f, cap = StrokeCap.Round)
+              drawLine(pinColor, Offset(p, h * 0.72f), Offset(p, h * 0.84f), strokeWidth = w * 0.04f, cap = StrokeCap.Round)
+              drawLine(pinColor, Offset(w * 0.16f, p), Offset(w * 0.28f, p), strokeWidth = w * 0.04f, cap = StrokeCap.Round)
+              drawLine(pinColor, Offset(w * 0.72f, p), Offset(w * 0.84f, p), strokeWidth = w * 0.04f, cap = StrokeCap.Round)
+            }
+            drawRoundRect(
+              brush = Brush.linearGradient(listOf(Color(0xFF22D3EE), Color(0xFF0284C7))),
+              topLeft = Offset(w * 0.26f, h * 0.26f),
+              size = Size(w * 0.48f, h * 0.48f),
+              cornerRadius = CornerRadius(w * 0.09f, w * 0.09f),
+            )
+            drawRoundRect(color = Color(0xFF082F49), topLeft = Offset(w * 0.36f, h * 0.36f), size = Size(w * 0.28f, h * 0.28f), cornerRadius = CornerRadius(w * 0.05f, w * 0.05f))
+            drawCircle(Color(0xFF67E8F9), radius = w * 0.06f, center = Offset(w * 0.5f, h * 0.5f))
+          }
+          "general" -> {
+            drawCircle(brush = Brush.radialGradient(listOf(Color(0x5510B981), Color.Transparent)), radius = w * 0.52f, center = Offset(w * 0.5f, h * 0.5f))
+            drawRoundRect(brush = Brush.linearGradient(listOf(Color(0xFF34D399), Color(0xFF059669))), topLeft = Offset(w * 0.34f, h * 0.22f), size = Size(w * 0.50f, h * 0.38f), cornerRadius = CornerRadius(w * 0.14f, w * 0.14f))
+            drawRoundRect(brush = Brush.linearGradient(listOf(Color(0xFF6EE7B7), Color(0xFF10B981))), topLeft = Offset(w * 0.16f, h * 0.42f), size = Size(w * 0.54f, h * 0.38f), cornerRadius = CornerRadius(w * 0.14f, w * 0.14f))
+            drawCircle(Color.White, radius = w * 0.035f, center = Offset(w * 0.33f, h * 0.61f))
+            drawCircle(Color.White, radius = w * 0.035f, center = Offset(w * 0.43f, h * 0.61f))
+            drawCircle(Color.White, radius = w * 0.035f, center = Offset(w * 0.53f, h * 0.61f))
+          }
+          "entertainment" -> {
+            drawCircle(brush = Brush.radialGradient(listOf(Color(0x55EC4899), Color.Transparent)), radius = w * 0.52f, center = Offset(w * 0.5f, h * 0.5f))
+            drawCircle(brush = Brush.verticalGradient(listOf(Color(0xFFF472B6), Color(0xFFDB2777))), radius = w * 0.34f, center = Offset(w * 0.5f, h * 0.5f))
+            drawCircle(Color(0xFF4A044E), radius = w * 0.042f, center = Offset(w * 0.39f, h * 0.44f))
+            drawCircle(Color(0xFF4A044E), radius = w * 0.042f, center = Offset(w * 0.61f, h * 0.44f))
+            drawArc(
+              color = Color(0xFF4A044E),
+              startAngle = 20f,
+              sweepAngle = 140f,
+              useCenter = false,
+              topLeft = Offset(w * 0.34f, h * 0.46f),
+              size = Size(w * 0.32f, h * 0.24f),
+              style = Stroke(width = w * 0.055f, cap = StrokeCap.Round),
+            )
+          }
+          "sports" -> {
+            drawCircle(brush = Brush.radialGradient(listOf(Color(0x553B82F6), Color.Transparent)), radius = w * 0.52f, center = Offset(w * 0.5f, h * 0.5f))
+            drawCircle(
+              brush = Brush.radialGradient(listOf(Color(0xFF93C5FD), Color(0xFF2563EB), Color(0xFF1E3A8A)), center = Offset(w * 0.42f, h * 0.40f), radius = w * 0.45f),
+              radius = w * 0.34f,
+              center = Offset(w * 0.5f, h * 0.5f),
+            )
+            val pent =
+              Path().apply {
+                moveTo(w * 0.50f, h * 0.38f)
+                lineTo(w * 0.61f, h * 0.46f)
+                lineTo(w * 0.57f, h * 0.59f)
+                lineTo(w * 0.43f, h * 0.59f)
+                lineTo(w * 0.39f, h * 0.46f)
+                close()
+              }
+            drawPath(pent, color = Color(0xCCFFFFFF))
+          }
+        }
       }
-
-      GroupCategory.APPS -> {
-        // Green 3D Android Robot Head
-        drawCircle(
-          brush = Brush.radialGradient(listOf(Color(0x5522C55E), Color.Transparent)),
-          radius = w * 0.52f,
-          center = Offset(w * 0.5f, h * 0.54f),
-        )
-        drawLine(Color(0xFF4ADE80), Offset(w * 0.34f, h * 0.22f), Offset(w * 0.40f, h * 0.34f), strokeWidth = w * 0.045f, cap = StrokeCap.Round)
-        drawLine(Color(0xFF4ADE80), Offset(w * 0.66f, h * 0.22f), Offset(w * 0.60f, h * 0.34f), strokeWidth = w * 0.045f, cap = StrokeCap.Round)
-        drawArc(
-          brush = Brush.verticalGradient(listOf(Color(0xFF86EFAC), Color(0xFF16A34A))),
-          startAngle = 180f,
-          sweepAngle = 180f,
-          useCenter = true,
-          topLeft = Offset(w * 0.22f, h * 0.30f),
-          size = Size(w * 0.56f, h * 0.54f),
-        )
-        // Robot body hint
-        drawRoundRect(
-          brush = Brush.verticalGradient(listOf(Color(0xFF4ADE80), Color(0xFF15803D))),
-          topLeft = Offset(w * 0.22f, h * 0.59f),
-          size = Size(w * 0.56f, h * 0.22f),
-          cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
-        )
-        // Glowing eyes
-        drawCircle(Color(0xFF052E16), radius = w * 0.042f, center = Offset(w * 0.38f, h * 0.45f))
-        drawCircle(Color(0xFF052E16), radius = w * 0.042f, center = Offset(w * 0.62f, h * 0.45f))
-      }
-
-      GroupCategory.MOVIES -> {
-        // Red 3D Clapperboard
-        drawCircle(
-          brush = Brush.radialGradient(listOf(Color(0x55EF4444), Color.Transparent)),
-          radius = w * 0.52f,
-          center = Offset(w * 0.5f, h * 0.52f),
-        )
-        drawRoundRect(
-          brush = Brush.verticalGradient(listOf(Color(0xFFF87171), Color(0xFFB91C1C))),
-          topLeft = Offset(w * 0.16f, h * 0.36f),
-          size = Size(w * 0.68f, h * 0.44f),
-          cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
-        )
-        // Top clapper tilted
-        rotate(-14f, pivot = Offset(w * 0.16f, h * 0.36f)) {
-          drawRoundRect(
-            brush = Brush.horizontalGradient(listOf(Color(0xFFEF4444), Color(0xFFFCA5A5), Color(0xFFEF4444))),
-            topLeft = Offset(w * 0.16f, h * 0.21f),
-            size = Size(w * 0.68f, h * 0.13f),
-            cornerRadius = CornerRadius(w * 0.04f, w * 0.04f),
+    }
+    else -> {
+      val theme = categoryVisualTheme(key)
+      val vector: ImageVector =
+        when (key) {
+          "series" -> Icons.Rounded.LiveTv
+          "programming" -> Icons.Rounded.Code
+          "education" -> Icons.Rounded.School
+          "jobs" -> Icons.Rounded.Work
+          "news" -> Icons.Rounded.Newspaper
+          "business" -> Icons.Rounded.BusinessCenter
+          "shopping" -> Icons.Rounded.ShoppingBag
+          "cars" -> Icons.Rounded.DirectionsCar
+          "travel" -> Icons.Rounded.FlightTakeoff
+          "cooking" -> Icons.Rounded.Restaurant
+          "health" -> Icons.Rounded.Favorite
+          "design" -> Icons.Rounded.Palette
+          "religion" -> Icons.Rounded.AutoAwesome
+          else -> Icons.Rounded.AutoAwesome
+        }
+      Box(
+        modifier =
+          modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(
+              Brush.radialGradient(
+                listOf(theme.accent.copy(alpha = 0.55f), theme.accent.copy(alpha = 0.14f), Color.Transparent)
+              )
+            ),
+        contentAlignment = Alignment.Center,
+      ) {
+        Box(
+          modifier =
+            Modifier
+              .size(size * 0.72f)
+              .clip(RoundedCornerShape(14.dp))
+              .background(Brush.verticalGradient(listOf(theme.accent, theme.accent.copy(alpha = 0.72f))))
+              .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(14.dp)),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = vector,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(size * 0.44f),
           )
         }
-        // Play triangle inside
-        val play =
-          Path().apply {
-            moveTo(w * 0.43f, h * 0.48f)
-            lineTo(w * 0.62f, h * 0.58f)
-            lineTo(w * 0.43f, h * 0.68f)
-            close()
-          }
-        drawPath(play, color = Color.White)
-      }
-
-      GroupCategory.ANIME -> {
-        // Warm Orange/Amber 3D Anime Character Emblem
-        drawCircle(
-          brush = Brush.radialGradient(listOf(Color(0x55F97316), Color.Transparent)),
-          radius = w * 0.52f,
-          center = Offset(w * 0.5f, h * 0.5f),
-        )
-        // Glowing badge circle
-        drawCircle(
-          brush = Brush.verticalGradient(listOf(Color(0xFFFDBA74), Color(0xFFEA580C))),
-          radius = w * 0.34f,
-          center = Offset(w * 0.5f, h * 0.52f),
-        )
-        // Face
-        drawCircle(color = Color(0xFFFFEDD5), radius = w * 0.21f, center = Offset(w * 0.5f, h * 0.56f))
-        // Spiky anime hair
-        val hair =
-          Path().apply {
-            moveTo(w * 0.26f, h * 0.50f)
-            lineTo(w * 0.24f, h * 0.30f)
-            lineTo(w * 0.38f, h * 0.36f)
-            lineTo(w * 0.50f, h * 0.20f)
-            lineTo(w * 0.62f, h * 0.36f)
-            lineTo(w * 0.76f, h * 0.30f)
-            lineTo(w * 0.74f, h * 0.50f)
-            lineTo(w * 0.62f, h * 0.44f)
-            lineTo(w * 0.50f, h * 0.50f)
-            lineTo(w * 0.38f, h * 0.44f)
-            close()
-          }
-        drawPath(hair, color = Color(0xFF1E293B))
-        // Expressive eyes
-        drawCircle(color = Color(0xFFEA580C), radius = w * 0.036f, center = Offset(w * 0.42f, h * 0.58f))
-        drawCircle(color = Color(0xFFEA580C), radius = w * 0.036f, center = Offset(w * 0.58f, h * 0.58f))
-      }
-
-      GroupCategory.TECH -> {
-        // Cyan/Teal 3D Microchip CPU
-        drawCircle(
-          brush = Brush.radialGradient(listOf(Color(0x5506B6D4), Color.Transparent)),
-          radius = w * 0.52f,
-          center = Offset(w * 0.5f, h * 0.5f),
-        )
-        // Pins
-        val pinColor = Color(0xFF67E8F9)
-        for (i in 0..2) {
-          val p = w * (0.35f + i * 0.15f)
-          drawLine(pinColor, Offset(p, h * 0.16f), Offset(p, h * 0.28f), strokeWidth = w * 0.04f, cap = StrokeCap.Round)
-          drawLine(pinColor, Offset(p, h * 0.72f), Offset(p, h * 0.84f), strokeWidth = w * 0.04f, cap = StrokeCap.Round)
-          drawLine(pinColor, Offset(w * 0.16f, p), Offset(w * 0.28f, p), strokeWidth = w * 0.04f, cap = StrokeCap.Round)
-          drawLine(pinColor, Offset(w * 0.72f, p), Offset(w * 0.84f, p), strokeWidth = w * 0.04f, cap = StrokeCap.Round)
-        }
-        drawRoundRect(
-          brush = Brush.linearGradient(listOf(Color(0xFF22D3EE), Color(0xFF0284C7))),
-          topLeft = Offset(w * 0.26f, h * 0.26f),
-          size = Size(w * 0.48f, h * 0.48f),
-          cornerRadius = CornerRadius(w * 0.09f, w * 0.09f),
-        )
-        drawRoundRect(
-          color = Color(0xFF082F49),
-          topLeft = Offset(w * 0.36f, h * 0.36f),
-          size = Size(w * 0.28f, h * 0.28f),
-          cornerRadius = CornerRadius(w * 0.05f, w * 0.05f),
-        )
-        drawCircle(Color(0xFF67E8F9), radius = w * 0.06f, center = Offset(w * 0.5f, h * 0.5f))
-      }
-
-      GroupCategory.GENERAL -> {
-        // Green-Teal 3D Chat Bubbles
-        drawCircle(
-          brush = Brush.radialGradient(listOf(Color(0x5510B981), Color.Transparent)),
-          radius = w * 0.52f,
-          center = Offset(w * 0.5f, h * 0.5f),
-        )
-        drawRoundRect(
-          brush = Brush.linearGradient(listOf(Color(0xFF34D399), Color(0xFF059669))),
-          topLeft = Offset(w * 0.34f, h * 0.22f),
-          size = Size(w * 0.50f, h * 0.38f),
-          cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
-        )
-        drawRoundRect(
-          brush = Brush.linearGradient(listOf(Color(0xFF6EE7B7), Color(0xFF10B981))),
-          topLeft = Offset(w * 0.16f, h * 0.42f),
-          size = Size(w * 0.54f, h * 0.38f),
-          cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
-        )
-        // 3 dots inside front bubble
-        drawCircle(Color.White, radius = w * 0.035f, center = Offset(w * 0.33f, h * 0.61f))
-        drawCircle(Color.White, radius = w * 0.035f, center = Offset(w * 0.43f, h * 0.61f))
-        drawCircle(Color.White, radius = w * 0.035f, center = Offset(w * 0.53f, h * 0.61f))
-      }
-
-      GroupCategory.ENTERTAINMENT -> {
-        // Magenta/Pink 3D Smiley Face
-        drawCircle(
-          brush = Brush.radialGradient(listOf(Color(0x55EC4899), Color.Transparent)),
-          radius = w * 0.52f,
-          center = Offset(w * 0.5f, h * 0.5f),
-        )
-        drawCircle(
-          brush = Brush.verticalGradient(listOf(Color(0xFFF472B6), Color(0xFFDB2777))),
-          radius = w * 0.34f,
-          center = Offset(w * 0.5f, h * 0.5f),
-        )
-        drawCircle(Color(0xFF4A044E), radius = w * 0.042f, center = Offset(w * 0.39f, h * 0.44f))
-        drawCircle(Color(0xFF4A044E), radius = w * 0.042f, center = Offset(w * 0.61f, h * 0.44f))
-        drawArc(
-          color = Color(0xFF4A044E),
-          startAngle = 20f,
-          sweepAngle = 140f,
-          useCenter = false,
-          topLeft = Offset(w * 0.34f, h * 0.46f),
-          size = Size(w * 0.32f, h * 0.24f),
-          style = Stroke(width = w * 0.055f, cap = StrokeCap.Round),
-        )
-      }
-
-      GroupCategory.SPORTS -> {
-        // Royal Blue 3D Sports Ball
-        drawCircle(
-          brush = Brush.radialGradient(listOf(Color(0x553B82F6), Color.Transparent)),
-          radius = w * 0.52f,
-          center = Offset(w * 0.5f, h * 0.5f),
-        )
-        drawCircle(
-          brush = Brush.radialGradient(
-            colors = listOf(Color(0xFF93C5FD), Color(0xFF2563EB), Color(0xFF1E3A8A)),
-            center = Offset(w * 0.42f, h * 0.40f),
-            radius = w * 0.45f,
-          ),
-          radius = w * 0.34f,
-          center = Offset(w * 0.5f, h * 0.5f),
-        )
-        // Pentagon center & seams
-        val pent =
-          Path().apply {
-            moveTo(w * 0.50f, h * 0.38f)
-            lineTo(w * 0.61f, h * 0.46f)
-            lineTo(w * 0.57f, h * 0.59f)
-            lineTo(w * 0.43f, h * 0.59f)
-            lineTo(w * 0.39f, h * 0.46f)
-            close()
-          }
-        drawPath(pent, color = Color(0xCCFFFFFF))
-        drawLine(Color(0x99FFFFFF), Offset(w * 0.50f, h * 0.38f), Offset(w * 0.50f, h * 0.18f), strokeWidth = w * 0.03f)
-        drawLine(Color(0x99FFFFFF), Offset(w * 0.61f, h * 0.46f), Offset(w * 0.80f, h * 0.40f), strokeWidth = w * 0.03f)
-        drawLine(Color(0x99FFFFFF), Offset(w * 0.39f, h * 0.46f), Offset(w * 0.20f, h * 0.40f), strokeWidth = w * 0.03f)
       }
     }
   }
@@ -649,28 +646,13 @@ fun CategoryIcon3D(
 
 @Composable
 fun GroupAvatarArt(
-  avatarKey: String,
-  category: GroupCategory,
-  customImageUri: String? = null,
+  iconKey: String,
+  imageUrl: String? = null,
   size: Dp = 56.dp,
   modifier: Modifier = Modifier,
 ) {
-  val borderBrush =
-    when (avatarKey) {
-      "infinity_crown" -> Brush.linearGradient(listOf(CrownGoldLight, NeonBlueEnd, PurpleAccentEnd))
-      else -> Brush.linearGradient(listOf(NeonBlueEnd.copy(alpha = 0.7f), PurpleAccentEnd.copy(alpha = 0.7f)))
-    }
-  val bgColors =
-    when (category) {
-      GroupCategory.GAMES -> listOf(Color(0xFF1F1646), Color(0xFF2E1065))
-      GroupCategory.APPS -> listOf(Color(0xFF0A2E26), Color(0xFF064E3B))
-      GroupCategory.MOVIES -> listOf(Color(0xFF3A1220), Color(0xFF7F1D1D))
-      GroupCategory.ANIME -> listOf(Color(0xFF3B1F0E), Color(0xFF7C2D12))
-      GroupCategory.TECH -> listOf(Color(0xFF0B2C3D), Color(0xFF0E7490))
-      GroupCategory.GENERAL -> listOf(Color(0xFF0C2B2B), Color(0xFF065F46))
-      GroupCategory.ENTERTAINMENT -> listOf(Color(0xFF39123B), Color(0xFF831843))
-      GroupCategory.SPORTS -> listOf(Color(0xFF0F234A), Color(0xFF1E3A8A))
-    }
+  val theme = categoryVisualTheme(iconKey)
+  val borderBrush = Brush.linearGradient(listOf(NeonBlueEnd.copy(alpha = 0.75f), PurpleAccentEnd.copy(alpha = 0.75f)))
 
   Box(
     modifier =
@@ -678,33 +660,63 @@ fun GroupAvatarArt(
         .size(size)
         .shadow(elevation = 8.dp, shape = RoundedCornerShape(16.dp), ambientColor = NeonBlueStart, spotColor = PurpleAccentStart)
         .clip(RoundedCornerShape(16.dp))
-        .background(Brush.linearGradient(bgColors))
+        .background(Brush.linearGradient(theme.darkBg))
         .border(1.5.dp, borderBrush, RoundedCornerShape(16.dp)),
     contentAlignment = Alignment.Center,
   ) {
-    if (!customImageUri.isNullOrBlank()) {
+    if (!imageUrl.isNullOrBlank()) {
       AsyncImage(
-        model = customImageUri,
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize(),
-      )
-    } else if (avatarKey == "infinity_crown") {
-      Box(
-        modifier = Modifier.fillMaxSize().padding(6.dp),
-        contentAlignment = Alignment.Center,
-      ) {
-        CrownIcon3D(size = size * 0.68f)
-      }
-    } else if (avatarKey == "grouphub_logo") {
-      Image(
-        painter = painterResource(id = R.drawable.img_grouphub_logo),
+        model = imageUrl,
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = Modifier.fillMaxSize(),
       )
     } else {
-      CategoryIcon3D(category = category, size = size * 0.78f)
+      CategoryIcon3D(iconKey = iconKey, size = size * 0.78f)
+    }
+  }
+}
+
+@Composable
+fun QrCodeImage(
+  content: String,
+  size: Dp = 210.dp,
+  modifier: Modifier = Modifier,
+) {
+  val bitmap: ImageBitmap? =
+    remember(content) {
+      runCatching {
+        val hints = mapOf(EncodeHintType.MARGIN to 1)
+        val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 512, 512, hints)
+        val w = matrix.width
+        val h = matrix.height
+        val pixels = IntArray(w * h)
+        for (y in 0 until h) {
+          val offset = y * w
+          for (x in 0 until w) {
+            pixels[offset + x] = if (matrix[x, y]) AndroidColor.BLACK else AndroidColor.WHITE
+          }
+        }
+        Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+      }.getOrNull()
+    }
+
+  if (bitmap != null) {
+    Box(
+      modifier =
+        modifier
+          .size(size)
+          .clip(RoundedCornerShape(16.dp))
+          .background(Color.White)
+          .border(2.dp, NeonBlueEnd, RoundedCornerShape(16.dp)),
+      contentAlignment = Alignment.Center,
+    ) {
+      Image(
+        bitmap = bitmap,
+        contentDescription = content,
+        modifier = Modifier.fillMaxSize(),
+        contentScale = ContentScale.Fit,
+      )
     }
   }
 }

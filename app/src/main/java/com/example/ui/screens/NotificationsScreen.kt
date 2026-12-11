@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -53,11 +54,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.i18n.AppStrings
-import com.example.model.AlertNotification
+import com.example.model.AnnouncementItem
+import com.example.model.AsyncState
 import com.example.model.NotificationMode
 import com.example.model.NotificationTone
 import com.example.model.UserPreferences
+import com.example.ui.components.ErrorStateCard
 import com.example.ui.components.GlassCard
+import com.example.ui.components.LoadingSkeletonList
 import com.example.ui.theme.BadgeRed
 import com.example.ui.theme.LocalGroupHubColors
 import com.example.ui.theme.NeonBlueEnd
@@ -68,14 +72,15 @@ import com.example.ui.theme.PurpleAccentEnd
 @Composable
 fun NotificationsScreen(
   preferences: UserPreferences,
-  alerts: List<AlertNotification>,
+  announcementsState: AsyncState<List<AnnouncementItem>>,
   strings: AppStrings,
   onToggleGroupNotifications: (Boolean) -> Unit,
   onToggleFeaturedOnly: (Boolean) -> Unit,
   onSelectMode: (NotificationMode) -> Unit,
   onSelectTone: (NotificationTone) -> Unit,
-  onMarkAllRead: () -> Unit,
-  onAlertClick: (AlertNotification) -> Unit,
+  onRetry: () -> Unit,
+  onMarkAllRead: (List<String>) -> Unit,
+  onAnnouncementClick: (AnnouncementItem) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val colors = LocalGroupHubColors.current
@@ -106,16 +111,10 @@ fun NotificationsScreen(
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
           )
-          Icon(
-            imageVector = Icons.Outlined.Notifications,
-            contentDescription = null,
-            tint = colors.textPrimary,
-            modifier = Modifier.size(28.dp),
-          )
+          Icon(Icons.Outlined.Notifications, null, tint = colors.textPrimary, modifier = Modifier.size(28.dp))
         }
       }
 
-      // Main Notification Toggles Card
       item {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
           Column(modifier = Modifier.fillMaxWidth()) {
@@ -129,7 +128,6 @@ fun NotificationsScreen(
               onCheckedChange = onToggleGroupNotifications,
             )
             HorizontalDivider(color = colors.subtleDivider)
-            // Sound row
             Row(
               modifier =
                 Modifier
@@ -140,28 +138,14 @@ fun NotificationsScreen(
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Box(
-                modifier =
-                  Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(NeonBlueStart.copy(alpha = 0.16f)),
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(NeonBlueStart.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center,
               ) {
-                Icon(
-                  imageVector = Icons.Rounded.MusicNote,
-                  contentDescription = null,
-                  tint = NeonBlueEnd,
-                  modifier = Modifier.size(22.dp),
-                )
+                Icon(Icons.Rounded.MusicNote, null, tint = NeonBlueEnd, modifier = Modifier.size(22.dp))
               }
               Spacer(modifier = Modifier.width(12.dp))
               Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = strings.notificationSoundTitle,
-                  color = colors.textPrimary,
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.SemiBold,
-                )
+                Text(strings.notificationSoundTitle, color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                   text = "${strings.notificationSoundSub}: ${preferences.notificationTone.localizedLabel(strings)}",
@@ -186,7 +170,6 @@ fun NotificationsScreen(
         }
       }
 
-      // Notification Modes Segmented Selector
       item {
         Column(modifier = Modifier.fillMaxWidth()) {
           Text(
@@ -197,110 +180,96 @@ fun NotificationsScreen(
             modifier = Modifier.padding(horizontal = 4.dp),
           )
           Spacer(modifier = Modifier.height(10.dp))
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            ModeSegmentPill(
-              label = strings.modeAll,
-              selected = preferences.notificationMode == NotificationMode.ALL,
-              testTag = "mode_pill_all",
-              onClick = { onSelectMode(NotificationMode.ALL) },
-              modifier = Modifier.weight(1f),
-            )
-            ModeSegmentPill(
-              label = strings.modeFeatured,
-              selected = preferences.notificationMode == NotificationMode.FEATURED,
-              testTag = "mode_pill_featured",
-              onClick = { onSelectMode(NotificationMode.FEATURED) },
-              modifier = Modifier.weight(1f),
-            )
-            ModeSegmentPill(
-              label = strings.modeSilent,
-              selected = preferences.notificationMode == NotificationMode.SILENT,
-              testTag = "mode_pill_silent",
-              onClick = { onSelectMode(NotificationMode.SILENT) },
-              modifier = Modifier.weight(1f),
-            )
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ModeSegmentPill(strings.modeAll, preferences.notificationMode == NotificationMode.ALL, "mode_pill_all", { onSelectMode(NotificationMode.ALL) }, Modifier.weight(1f))
+            ModeSegmentPill(strings.modeFeatured, preferences.notificationMode == NotificationMode.FEATURED, "mode_pill_featured", { onSelectMode(NotificationMode.FEATURED) }, Modifier.weight(1f))
+            ModeSegmentPill(strings.modeSilent, preferences.notificationMode == NotificationMode.SILENT, "mode_pill_silent", { onSelectMode(NotificationMode.SILENT) }, Modifier.weight(1f))
           }
         }
       }
 
-      // Recent Alerts Feed
-      if (alerts.isNotEmpty()) {
-        item {
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(
-              text = strings.recentAlertsTitle,
-              color = colors.textPrimary,
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.Bold,
+      // Firestore Announcements Feed
+      when (announcementsState) {
+        is AsyncState.Loading -> {
+          item { LoadingSkeletonList(count = 2) }
+        }
+        is AsyncState.Error -> {
+          item {
+            ErrorStateCard(
+              title = strings.errorTitle,
+              message = announcementsState.message,
+              retryLabel = strings.retryButton,
+              onRetry = onRetry,
             )
-            if (alerts.any { it.isUnread }) {
-              TextButton(
-                onClick = onMarkAllRead,
-                modifier = Modifier.testTag("mark_all_alerts_read"),
-              ) {
-                Text(
-                  text = strings.markAllRead,
-                  color = NeonBlueEnd,
-                  style = MaterialTheme.typography.labelLarge,
-                )
+          }
+        }
+        is AsyncState.Success -> {
+          val announcements = announcementsState.data
+          item {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(strings.recentAlertsTitle, color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+              if (announcements.any { it.isUnread }) {
+                TextButton(
+                  onClick = { onMarkAllRead(announcements.map { it.id }) },
+                  modifier = Modifier.testTag("mark_all_alerts_read"),
+                ) {
+                  Text(strings.markAllRead, color = NeonBlueEnd, style = MaterialTheme.typography.labelLarge)
+                }
               }
             }
           }
-        }
-
-        items(items = alerts, key = { it.id }) { alert ->
-          GlassCard(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .clickable { onAlertClick(alert) }
-                .testTag("alert_item_${alert.id}"),
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth().padding(14.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Box(
+          if (announcements.isEmpty()) {
+            item {
+              GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(20.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.Center,
+                ) {
+                  Icon(Icons.Rounded.Campaign, null, tint = NeonBlueEnd, modifier = Modifier.size(24.dp))
+                  Spacer(modifier = Modifier.width(10.dp))
+                  Text(strings.emptyAlertsTitle, color = colors.textSecondary, style = MaterialTheme.typography.bodyLarge)
+                }
+              }
+            }
+          } else {
+            items(items = announcements, key = { it.id }) { ann ->
+              GlassCard(
                 modifier =
                   Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(if (alert.isUnread) BadgeRed else Color.Transparent),
-              )
-              Spacer(modifier = Modifier.width(10.dp))
-              Column(modifier = Modifier.weight(1f)) {
+                    .fillMaxWidth()
+                    .clickable { onAnnouncementClick(ann) }
+                    .testTag("alert_item_${ann.id}"),
+              ) {
                 Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
+                  modifier = Modifier.fillMaxWidth().padding(14.dp),
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  Text(
-                    text = alert.title,
-                    color = colors.textPrimary,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                  Box(
+                    modifier =
+                      Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(if (ann.isUnread) BadgeRed else Color.Transparent),
                   )
-                  Text(
-                    text = alert.timeLabel,
-                    color = colors.textMuted,
-                    style = MaterialTheme.typography.labelSmall,
-                  )
+                  Spacer(modifier = Modifier.width(10.dp))
+                  Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Text(ann.title, color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                      Text(ann.timeLabel, color = colors.textMuted, style = MaterialTheme.typography.labelSmall)
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(ann.body, color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                  }
                 }
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                  text = alert.body,
-                  color = colors.textSecondary,
-                  style = MaterialTheme.typography.bodyMedium,
-                  maxLines = 2,
-                  overflow = TextOverflow.Ellipsis,
-                )
               }
             }
           }
@@ -316,11 +285,7 @@ fun NotificationsScreen(
       contentColor = colors.textPrimary,
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-        Text(
-          text = strings.tonePickerTitle,
-          style = MaterialTheme.typography.titleLarge,
-          fontWeight = FontWeight.Bold,
-        )
+        Text(strings.tonePickerTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(12.dp))
         NotificationTone.entries.forEach { tone ->
           val selected = preferences.notificationTone == tone
@@ -336,25 +301,10 @@ fun NotificationsScreen(
                 .padding(horizontal = 12.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Icon(
-              imageVector = Icons.Rounded.MusicNote,
-              contentDescription = null,
-              tint = if (selected) NeonBlueEnd else colors.textSecondary,
-            )
+            Icon(Icons.Rounded.MusicNote, null, tint = if (selected) NeonBlueEnd else colors.textSecondary)
             Spacer(modifier = Modifier.width(12.dp))
-            Text(
-              text = tone.localizedLabel(strings),
-              color = colors.textPrimary,
-              style = MaterialTheme.typography.titleMedium,
-              modifier = Modifier.weight(1f),
-            )
-            if (selected) {
-              Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = null,
-                tint = NeonBlueEnd,
-              )
-            }
+            Text(tone.localizedLabel(strings), color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            if (selected) Icon(Icons.Rounded.Check, null, tint = NeonBlueEnd)
           }
         }
         Spacer(modifier = Modifier.height(20.dp))
@@ -383,34 +333,16 @@ private fun NotificationToggleRow(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Box(
-      modifier =
-        Modifier
-          .size(40.dp)
-          .clip(RoundedCornerShape(12.dp))
-          .background(iconTint.copy(alpha = 0.16f)),
+      modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(iconTint.copy(alpha = 0.16f)),
       contentAlignment = Alignment.Center,
     ) {
-      Icon(
-        imageVector = icon,
-        contentDescription = null,
-        tint = iconTint,
-        modifier = Modifier.size(22.dp),
-      )
+      Icon(icon, null, tint = iconTint, modifier = Modifier.size(22.dp))
     }
     Spacer(modifier = Modifier.width(12.dp))
     Column(modifier = Modifier.weight(1f)) {
-      Text(
-        text = title,
-        color = colors.textPrimary,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-      )
+      Text(title, color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
       Spacer(modifier = Modifier.height(2.dp))
-      Text(
-        text = subtitle,
-        color = colors.textSecondary,
-        style = MaterialTheme.typography.bodyMedium,
-      )
+      Text(subtitle, color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
     }
     Spacer(modifier = Modifier.width(8.dp))
     Switch(
@@ -441,13 +373,10 @@ private fun ModeSegmentPill(
   val shape = RoundedCornerShape(16.dp)
   val bgModifier =
     if (selected) {
-      Modifier
-        .shadow(10.dp, shape, ambientColor = NeonBlueStart, spotColor = PurpleAccentEnd)
+      Modifier.shadow(10.dp, shape, ambientColor = NeonBlueStart, spotColor = PurpleAccentEnd)
         .background(Brush.horizontalGradient(listOf(NeonBlueStart, NeonBlueEnd)))
     } else {
-      Modifier
-        .background(colors.chipInactiveBg)
-        .border(1.dp, colors.cardBorder, shape)
+      Modifier.background(colors.chipInactiveBg).border(1.dp, colors.cardBorder, shape)
     }
 
   Box(

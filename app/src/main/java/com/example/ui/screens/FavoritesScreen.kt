@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
+import com.example.model.CategoryItem
 import com.example.model.GroupItem
 import com.example.model.formatMemberCount
 import com.example.ui.components.GlassCard
@@ -39,6 +41,7 @@ import com.example.ui.theme.LocalGroupHubColors
 @Composable
 fun FavoritesScreen(
   favorites: List<GroupItem>,
+  categories: List<CategoryItem>,
   language: AppLanguage,
   strings: AppStrings,
   onGroupClick: (GroupItem) -> Unit,
@@ -46,6 +49,7 @@ fun FavoritesScreen(
   modifier: Modifier = Modifier,
 ) {
   val colors = LocalGroupHubColors.current
+  val categoryMap = remember(categories) { categories.associateBy { it.id } }
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
@@ -70,32 +74,19 @@ fun FavoritesScreen(
           style = MaterialTheme.typography.titleLarge,
           fontWeight = FontWeight.Bold,
         )
-        Icon(
-          imageVector = Icons.Rounded.Star,
-          contentDescription = null,
-          tint = CrownGold,
-          modifier = Modifier.size(28.dp),
-        )
+        Icon(Icons.Rounded.Star, null, tint = CrownGold, modifier = Modifier.size(28.dp))
       }
 
       Spacer(modifier = Modifier.height(14.dp))
 
       if (favorites.isEmpty()) {
-        Box(
-          modifier = Modifier.fillMaxSize().padding(top = 40.dp),
-          contentAlignment = Alignment.TopCenter,
-        ) {
+        Box(modifier = Modifier.fillMaxSize().padding(top = 40.dp), contentAlignment = Alignment.TopCenter) {
           GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(
               modifier = Modifier.fillMaxWidth().padding(28.dp),
               horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-              Icon(
-                imageVector = Icons.Rounded.Star,
-                contentDescription = null,
-                tint = CrownGold,
-                modifier = Modifier.size(48.dp),
-              )
+              Icon(Icons.Rounded.Star, null, tint = CrownGold, modifier = Modifier.size(48.dp))
               Spacer(modifier = Modifier.height(12.dp))
               Text(
                 text = strings.favoritesEmptyTitle,
@@ -123,6 +114,7 @@ fun FavoritesScreen(
           items(items = favorites, key = { it.id }) { group ->
             GroupRowCard(
               group = group,
+              categoryIconKey = categoryMap[group.categoryId]?.iconKey ?: group.categoryId,
               formattedMemberCount = formatMemberCount(group.memberCount, language, strings.memberUnit),
               strings = strings,
               onClick = { onGroupClick(group) },

@@ -1,0 +1,99 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isValidInviteUrl(url) {
+      return url is string
+        && url.size() >= 12
+        && url.size() <= 500
+        && url.matches('^https://(chat\\.whatsapp\\.com|whatsapp\\.com/channel|t\\.me)/[A-Za-z0-9_+/?=&.%-]+$');
+    }
+
+    function isValidUserGroupSubmission(data) {
+      return data.name is string
+        && data.name.size() >= 2
+        && data.name.size() <= 100
+        && data.shortDescription is string
+        && data.shortDescription.size() <= 240
+        && data.fullDescription is string
+        && data.fullDescription.size() <= 2000
+        && data.platform in ['whatsapp', 'telegram']
+        && data.categoryId is string
+        && data.categoryId.size() > 0
+        && isValidInviteUrl(data.inviteUrl)
+        && data.status == 'pending'
+        && data.isVerified == false
+        && data.isFeatured == false
+        && data.isVisible == true
+        && data.joinCount == 0
+        && data.memberCount is int
+        && data.memberCount >= 0
+        && data.createdBy == request.auth.uid;
+    }
+
+    match /groups/{groupId} {
+      allow read: if (resource.data.status == 'approved' && resource.data.isVisible == true)
+        || isAdmin();
+
+      allow create: if isAdmin()
+        || (isSignedIn() && isValidUserGroupSubmission(request.resource.data));
+
+      allow update: if isAdmin()
+        || (
+          isSignedIn()
+          && resource.data.status == 'approved'
+          && resource.data.isVisible == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['joinCount'])
+          && request.resource.data.joinCount is int
+          && request.resource.data.joinCount == resource.data.joinCount + 1
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    match /categories/{categoryId} {
+      allow read: if resource.data.isVisible == true || isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /announcements/{announcementId} {
+      allow read: if resource.data.isVisible == true || isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /reports/{reportId} {
+      allow read, update, delete: if isAdmin();
+      allow create: if isSignedIn()
+        && reportId == (request.resource.data.groupId + '_' + request.auth.uid)
+        && request.resource.data.reporterUid == request.auth.uid
+        && request.resource.data.groupId is string
+        && request.resource.data.groupId.size() > 0
+        && request.resource.data.reason in [
+          'broken_link',
+          'spam',
+          'scam',
+          'inappropriate_content',
+          'wrong_category',
+          'other'
+        ]
+        && (!('note' in request.resource.data) || (request.resource.data.note is string && request.resource.data.note.size() <= 500))
+        && request.resource.data.status == 'open';
+    }
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && request.auth.uid == adminId;
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+  }
+}

@@ -9,8 +9,8 @@ enum class GroupPlatform(val id: String) {
   TELEGRAM("telegram");
 
   companion object {
-    fun fromId(id: String): GroupPlatform =
-      entries.firstOrNull { it.id == id } ?: TELEGRAM
+    fun fromId(id: String?): GroupPlatform =
+      entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: TELEGRAM
   }
 }
 
@@ -20,31 +20,51 @@ enum class PlatformFilter {
   TELEGRAM,
 }
 
-enum class GroupCategory(val id: String) {
-  GAMES("games"),
-  APPS("apps"),
-  MOVIES("movies"),
-  ANIME("anime"),
-  TECH("tech"),
-  GENERAL("general"),
-  ENTERTAINMENT("entertainment"),
-  SPORTS("sports");
+enum class GroupStatus(val id: String) {
+  PENDING("pending"),
+  APPROVED("approved"),
+  REJECTED("rejected");
+
+  companion object {
+    fun fromId(id: String?): GroupStatus =
+      entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: APPROVED
+  }
+}
+
+enum class SortOption(val id: String) {
+  NEWEST("newest"),
+  MOST_JOINED("most_joined"),
+  MOST_MEMBERS("most_members");
 
   fun localizedLabel(strings: AppStrings): String =
     when (this) {
-      GAMES -> strings.catGames
-      APPS -> strings.catApps
-      MOVIES -> strings.catMovies
-      ANIME -> strings.catAnime
-      TECH -> strings.catTech
-      GENERAL -> strings.catGeneral
-      ENTERTAINMENT -> strings.catEntertainment
-      SPORTS -> strings.catSports
+      NEWEST -> strings.sortNewest
+      MOST_JOINED -> strings.sortMostJoined
+      MOST_MEMBERS -> strings.sortMostMembers
+    }
+}
+
+enum class ReportReason(val id: String) {
+  BROKEN_LINK("broken_link"),
+  SPAM("spam"),
+  SCAM("scam"),
+  INAPPROPRIATE_CONTENT("inappropriate_content"),
+  WRONG_CATEGORY("wrong_category"),
+  OTHER("other");
+
+  fun localizedLabel(strings: AppStrings): String =
+    when (this) {
+      BROKEN_LINK -> strings.reportReasonBrokenLink
+      SPAM -> strings.reportReasonSpam
+      SCAM -> strings.reportReasonScam
+      INAPPROPRIATE_CONTENT -> strings.reportReasonInappropriate
+      WRONG_CATEGORY -> strings.reportReasonWrongCategory
+      OTHER -> strings.reportReasonOther
     }
 
   companion object {
-    fun fromId(id: String): GroupCategory =
-      entries.firstOrNull { it.id == id } ?: GENERAL
+    fun fromId(id: String?): ReportReason =
+      entries.firstOrNull { it.id == id } ?: OTHER
   }
 }
 
@@ -78,33 +98,90 @@ enum class NotificationTone(val id: String) {
 }
 
 @Immutable
+data class CategoryItem(
+  val id: String,
+  val nameAr: String,
+  val nameEn: String,
+  val nameFr: String,
+  val iconKey: String,
+  val order: Int,
+  val isVisible: Boolean = true,
+) {
+  fun localizedName(language: AppLanguage): String =
+    when (language) {
+      AppLanguage.ARABIC -> nameAr.ifBlank { nameEn }
+      AppLanguage.ENGLISH -> nameEn.ifBlank { nameAr }
+      AppLanguage.FRENCH -> nameFr.ifBlank { nameEn.ifBlank { nameAr } }
+    }
+}
+
+@Immutable
 data class GroupItem(
   val id: String,
   val name: String,
   val shortDescription: String,
   val fullDescription: String,
   val memberCount: Int,
+  val joinCount: Int,
   val platform: GroupPlatform,
-  val category: GroupCategory,
+  val categoryId: String,
   val inviteUrl: String,
-  val isVerified: Boolean,
-  val isNew: Boolean,
-  val isFavorite: Boolean,
-  val createdAt: String,
-  val groupLanguage: String,
-  val tags: List<String>,
-  val avatarKey: String,
-  val customImageUri: String? = null,
+  val inviteUrlNormalized: String = "",
+  val imageUrl: String? = null,
+  val status: GroupStatus = GroupStatus.APPROVED,
+  val isVisible: Boolean = true,
+  val isVerified: Boolean = false,
+  val isFeatured: Boolean = false,
+  val isNew: Boolean = false,
+  val isFavorite: Boolean = false,
+  val createdAtMillis: Long = 0L,
+  val createdAtLabel: String = "",
+  val groupLanguage: String = "ar",
+  val country: String = "INTL",
+  val tags: List<String> = emptyList(),
+  val createdBy: String = "",
 )
 
 @Immutable
-data class AlertNotification(
+data class AnnouncementItem(
   val id: String,
-  val groupId: String,
   val title: String,
   val body: String,
-  val timeLabel: String,
-  val isUnread: Boolean,
+  val targetGroupId: String? = null,
+  val isVisible: Boolean = true,
+  val createdAtMillis: Long = 0L,
+  val timeLabel: String = "",
+  val isUnread: Boolean = true,
+)
+
+@Immutable
+data class GroupReport(
+  val id: String,
+  val groupId: String,
+  val groupName: String,
+  val reporterUid: String,
+  val reason: ReportReason,
+  val note: String,
+  val status: String, // open, dismissed, resolved
+  val createdAtLabel: String,
+)
+
+@Immutable
+data class AuthState(
+  val uid: String? = null,
+  val email: String? = null,
+  val isAnonymous: Boolean = true,
+  val isAdmin: Boolean = false,
+  val isAuthLoading: Boolean = true,
+  val authError: String? = null,
+)
+
+@Immutable
+data class AdminDashboardStats(
+  val totalGroups: Int = 0,
+  val pendingSubmissions: Int = 0,
+  val openReports: Int = 0,
+  val totalJoinClicks: Long = 0L,
 )
 
 @Immutable
@@ -117,7 +194,46 @@ data class UserPreferences(
   val notificationTone: NotificationTone = NotificationTone.PULSE,
   val safeLinkCheckEnabled: Boolean = true,
   val hideModeratorBadge: Boolean = false,
+  val readAnnouncementIds: Set<String> = emptySet(),
 )
+
+sealed interface AsyncState<out T> {
+  data object Loading : AsyncState<Nothing>
+  data class Success<T>(val data: T) : AsyncState<T>
+  data class Error(val message: String) : AsyncState<Nothing>
+}
+
+object CountryOptions {
+  val codes: List<String> = listOf("ALL", "SA", "EG", "MA", "DZ", "AE", "IQ", "JO", "KW", "INTL")
+
+  fun label(code: String, strings: AppStrings): String =
+    when (code) {
+      "ALL" -> strings.filterAll
+      "SA" -> strings.countrySa
+      "EG" -> strings.countryEg
+      "MA" -> strings.countryMa
+      "DZ" -> strings.countryDz
+      "AE" -> strings.countryAe
+      "IQ" -> strings.countryIq
+      "JO" -> strings.countryJo
+      "KW" -> strings.countryKw
+      "INTL" -> strings.countryIntl
+      else -> code
+    }
+}
+
+object LanguageFilterOptions {
+  val codes: List<String> = listOf("ALL", "ar", "en", "fr")
+
+  fun label(code: String, strings: AppStrings): String =
+    when (code) {
+      "ALL" -> strings.filterAll
+      "ar" -> "العربية"
+      "en" -> "English"
+      "fr" -> "Français"
+      else -> code
+    }
+}
 
 fun formatMemberCount(count: Int, language: AppLanguage, memberUnit: String): String {
   val compact =
@@ -129,9 +245,5 @@ fun formatMemberCount(count: Int, language: AppLanguage, memberUnit: String): St
       count >= 1_000 -> "${count / 1_000}K"
       else -> "$count"
     }
-  return when (language) {
-    AppLanguage.ARABIC -> "$compact $memberUnit"
-    AppLanguage.ENGLISH -> "$compact $memberUnit"
-    AppLanguage.FRENCH -> "$compact $memberUnit"
-  }
+  return "$compact $memberUnit"
 }

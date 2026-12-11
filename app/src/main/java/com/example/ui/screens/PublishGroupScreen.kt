@@ -1,9 +1,5 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,41 +23,41 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import com.example.data.remote.DuplicateInviteException
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
-import com.example.model.GroupCategory
+import com.example.model.CategoryItem
+import com.example.model.CountryOptions
 import com.example.model.GroupPlatform
 import com.example.ui.GroupHubViewModel
 import com.example.ui.components.NeonGradientButton
-import com.example.ui.components.PeoplePlusIcon3D
 import com.example.ui.components.TelegramBadgeIcon
 import com.example.ui.components.WhatsAppBadgeIcon
 import com.example.ui.theme.BadgeRed
@@ -70,50 +66,72 @@ import com.example.ui.theme.NeonBlueEnd
 import com.example.ui.theme.NeonBlueStart
 import com.example.ui.theme.PurpleAccentEnd
 import com.example.ui.theme.PurpleAccentStart
+import kotlinx.coroutines.launch
 
 @Composable
 fun PublishGroupScreen(
+  categories: List<CategoryItem>,
   language: AppLanguage,
   strings: AppStrings,
   onBack: () -> Unit,
-  onPublish: (
+  onSubmitGroup: suspend (
     name: String,
-    description: String,
+    shortDescription: String,
+    fullDescription: String,
     platform: GroupPlatform,
-    category: GroupCategory,
+    categoryId: String,
     inviteUrl: String,
-    customImageUri: String?,
+    imageUrl: String?,
     groupLanguage: String,
-  ) -> Unit,
+    country: String,
+    tags: List<String>,
+    memberCount: Int,
+  ) -> Result<String>,
+  onSuccess: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val colors = LocalGroupHubColors.current
-  var groupName by remember { mutableStateOf("") }
-  var description by remember { mutableStateOf("") }
-  var inviteUrl by remember { mutableStateOf("") }
-  var platform by remember { mutableStateOf(GroupPlatform.TELEGRAM) }
-  var category by remember { mutableStateOf(GroupCategory.APPS) }
-  var selectedImageUri by remember { mutableStateOf<String?>(null) }
-  var nameError by remember { mutableStateOf<String?>(null) }
-  var inviteError by remember { mutableStateOf<String?>(null) }
+  val scope = rememberCoroutineScope()
 
-  // Zero-permission Android Photo Picker
-  val photoPickerLauncher =
-    rememberLauncherForActivityResult(
-      contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-      if (uri != null) {
-        selectedImageUri = uri.toString()
-      }
+  var groupName by remember { mutableStateOf("") }
+  var shortDescription by remember { mutableStateOf("") }
+  var fullDescription by remember { mutableStateOf("") }
+  var inviteUrl by remember { mutableStateOf("") }
+  var imageUrl by remember { mutableStateOf("") }
+  var tagsText by remember { mutableStateOf("") }
+  var memberCountText by remember { mutableStateOf("") }
+  var platform by remember { mutableStateOf(GroupPlatform.TELEGRAM) }
+  var selectedCategoryId by remember { mutableStateOf(categories.firstOrNull()?.id ?: "") }
+  var groupLanguage by remember { mutableStateOf(language.code) }
+  var country by remember { mutableStateOf("INTL") }
+
+  var isSubmitting by remember { mutableStateOf(false) }
+  var nameError by remember { mutableStateOf<String?>(null) }
+  var categoryError by remember { mutableStateOf<String?>(null) }
+  var inviteError by remember { mutableStateOf<String?>(null) }
+  var generalError by remember { mutableStateOf<String?>(null) }
+
+  LaunchedEffect(categories) {
+    if (selectedCategoryId.isBlank() && categories.isNotEmpty()) {
+      selectedCategoryId = categories.first().id
     }
+  }
 
   fun validateAndSubmit() {
     var valid = true
-    if (groupName.trim().isEmpty()) {
+    if (groupName.trim().length < 2) {
       nameError = strings.errorNameRequired
       valid = false
     } else {
       nameError = null
+    }
+
+    val resolvedCategory = selectedCategoryId.ifBlank { categories.firstOrNull()?.id ?: "general" }
+    if (resolvedCategory.isBlank()) {
+      categoryError = strings.errorCategoryRequired
+      valid = false
+    } else {
+      categoryError = null
     }
 
     if (!GroupHubViewModel.isValidInviteUrl(inviteUrl)) {
@@ -123,16 +141,35 @@ fun PublishGroupScreen(
       inviteError = null
     }
 
-    if (valid) {
-      onPublish(
-        groupName.trim(),
-        description.trim(),
-        platform,
-        category,
-        GroupHubViewModel.normalizeInviteUrl(inviteUrl),
-        selectedImageUri,
-        language.nativeLabel,
-      )
+    if (valid && !isSubmitting) {
+      isSubmitting = true
+      generalError = null
+      val tags = tagsText.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+      val members = memberCountText.toIntOrNull() ?: 0
+      scope.launch {
+        val res =
+          onSubmitGroup(
+            groupName.trim(),
+            shortDescription.trim(),
+            fullDescription.trim(),
+            platform,
+            resolvedCategory,
+            inviteUrl.trim(),
+            imageUrl.trim().takeIf { it.isNotEmpty() },
+            groupLanguage,
+            country,
+            tags,
+            members,
+          )
+        isSubmitting = false
+        res.onSuccess { onSuccess() }.onFailure { err ->
+          if (err is DuplicateInviteException) {
+            inviteError = strings.errorDuplicateInvite
+          } else {
+            generalError = err.localizedMessage ?: strings.errorTitle
+          }
+        }
+      }
     }
   }
 
@@ -149,17 +186,12 @@ fun PublishGroupScreen(
     ) {
       Spacer(modifier = Modifier.height(8.dp))
 
-      // Top Header with Back Button & Title
       Box(modifier = Modifier.fillMaxWidth().height(48.dp)) {
         IconButton(
           onClick = onBack,
           modifier = Modifier.align(Alignment.CenterStart).size(48.dp).testTag("publish_back_button"),
         ) {
-          Icon(
-            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = strings.backContentDesc,
-            tint = colors.textPrimary,
-          )
+          Icon(Icons.AutoMirrored.Rounded.ArrowBack, strings.backContentDesc, tint = colors.textPrimary)
         }
         Text(
           text = strings.publishTitle,
@@ -172,92 +204,8 @@ fun PublishGroupScreen(
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      // Dashed Image Upload Card
-      val uploadShape = RoundedCornerShape(22.dp)
-      Box(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .height(150.dp)
-            .clip(uploadShape)
-            .background(colors.surfaceGlass)
-            .clickable {
-              photoPickerLauncher.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-              )
-            }
-            .testTag("publish_photo_picker"),
-        contentAlignment = Alignment.Center,
-      ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-          val strokeWidth = 1.6.dp.toPx()
-          drawRoundRect(
-            color = colors.textMuted.copy(alpha = 0.55f),
-            cornerRadius = CornerRadius(22.dp.toPx(), 22.dp.toPx()),
-            style =
-              Stroke(
-                width = strokeWidth,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 14f), 0f),
-              ),
-          )
-        }
-        if (selectedImageUri != null) {
-          AsyncImage(
-            model = selectedImageUri,
-            contentDescription = strings.addGroupPhotoTitle,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().clip(uploadShape),
-          )
-          Box(
-            modifier =
-              Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.55f))
-                .padding(vertical = 8.dp),
-            contentAlignment = Alignment.Center,
-          ) {
-            Text(
-              text = strings.photoSelectedLabel,
-              color = Color.White,
-              style = MaterialTheme.typography.labelMedium,
-            )
-          }
-        } else {
-          Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(16.dp),
-          ) {
-            PeoplePlusIcon3D(size = 48.dp)
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-              text = strings.addGroupPhotoTitle,
-              color = colors.textPrimary,
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.Bold,
-              textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-              text = strings.addGroupPhotoSubtitle,
-              color = colors.textSecondary,
-              style = MaterialTheme.typography.bodyMedium,
-              textAlign = TextAlign.Center,
-            )
-          }
-        }
-      }
-
-      Spacer(modifier = Modifier.height(18.dp))
-
-      // Group Name Input
-      Text(
-        text = strings.groupNameLabel,
-        color = colors.textPrimary,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-      )
-      Spacer(modifier = Modifier.height(8.dp))
+      // Group Name
+      FieldLabel(strings.groupNameLabel)
       GlassInputBox(
         value = groupName,
         onValueChange = {
@@ -269,49 +217,58 @@ fun PublishGroupScreen(
         showTrailingChevron = true,
         testTag = "publish_name_input",
       )
-      if (nameError != null) {
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-          text = nameError!!,
-          color = BadgeRed,
-          style = MaterialTheme.typography.labelMedium,
-        )
-      }
+      ErrorLabel(nameError)
 
-      Spacer(modifier = Modifier.height(16.dp))
+      Spacer(modifier = Modifier.height(14.dp))
 
-      // Description Textarea (optional)
-      Text(
-        text = strings.descriptionOptionalLabel,
-        color = colors.textPrimary,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-      )
-      Spacer(modifier = Modifier.height(8.dp))
+      // Invite Link
+      FieldLabel(strings.inviteUrlLabel)
       GlassInputBox(
-        value = description,
-        onValueChange = { description = it },
+        value = inviteUrl,
+        onValueChange = {
+          inviteUrl = it
+          if (inviteError != null) inviteError = null
+        },
+        placeholder = strings.inviteUrlPlaceholder,
+        singleLine = true,
+        showTrailingChevron = false,
+        testTag = "publish_invite_input",
+      )
+      ErrorLabel(inviteError)
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      // Short Description
+      FieldLabel(strings.descriptionOptionalLabel)
+      GlassInputBox(
+        value = shortDescription,
+        onValueChange = { shortDescription = it },
         placeholder = strings.descriptionPlaceholder,
         singleLine = false,
-        minHeightDp = 96,
+        minHeightDp = 72,
         showTrailingChevron = false,
         testTag = "publish_description_input",
       )
 
-      Spacer(modifier = Modifier.height(16.dp))
+      Spacer(modifier = Modifier.height(14.dp))
 
-      // Platform Selector
-      Text(
-        text = strings.platformLabel,
-        color = colors.textPrimary,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
+      // Full Description
+      FieldLabel(strings.fullDescriptionLabel)
+      GlassInputBox(
+        value = fullDescription,
+        onValueChange = { fullDescription = it },
+        placeholder = strings.fullDescriptionPlaceholder,
+        singleLine = false,
+        minHeightDp = 96,
+        showTrailingChevron = false,
+        testTag = "publish_full_description_input",
       )
-      Spacer(modifier = Modifier.height(8.dp))
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      // Platform
+      FieldLabel(strings.platformLabel)
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         PlatformChoiceChip(
           label = strings.filterWhatsApp,
           selected = platform == GroupPlatform.WHATSAPP,
@@ -328,91 +285,171 @@ fun PublishGroupScreen(
         )
       }
 
-      Spacer(modifier = Modifier.height(16.dp))
+      Spacer(modifier = Modifier.height(14.dp))
 
-      // Category Selector
-      Text(
-        text = strings.categoryLabel,
-        color = colors.textPrimary,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
+      // Dynamic Category Selector
+      FieldLabel(strings.categoryLabel)
+      if (categories.isEmpty()) {
+        Text(
+          text = strings.categoriesEmptyHint,
+          color = colors.textSecondary,
+          style = MaterialTheme.typography.bodyMedium,
+        )
+      } else {
+        LazyRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          contentPadding = PaddingValues(vertical = 2.dp),
+        ) {
+          items(items = categories, key = { it.id }) { cat ->
+            val selected = selectedCategoryId == cat.id
+            val shape = RoundedCornerShape(14.dp)
+            Box(
+              modifier =
+                Modifier
+                  .clip(shape)
+                  .background(
+                    if (selected) Brush.horizontalGradient(listOf(NeonBlueStart, PurpleAccentStart))
+                    else Brush.horizontalGradient(listOf(colors.chipInactiveBg, colors.chipInactiveBg))
+                  )
+                  .border(1.dp, if (selected) Color.Transparent else colors.cardBorder, shape)
+                  .clickable { selectedCategoryId = cat.id }
+                  .padding(horizontal = 14.dp, vertical = 10.dp)
+                  .testTag("publish_cat_${cat.id}"),
+            ) {
+              Text(
+                text = cat.localizedName(language),
+                color = if (selected) Color.White else colors.textPrimary,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
+          }
+        }
+      }
+      ErrorLabel(categoryError)
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      // Image URL (optional)
+      FieldLabel(strings.imageUrlLabel)
+      GlassInputBox(
+        value = imageUrl,
+        onValueChange = { imageUrl = it },
+        placeholder = strings.imageUrlPlaceholder,
+        singleLine = true,
+        showTrailingChevron = false,
+        testTag = "publish_image_url_input",
       )
-      Spacer(modifier = Modifier.height(8.dp))
-      LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(vertical = 2.dp),
-      ) {
-        items(GroupCategory.entries) { item ->
-          val selected = category == item
-          val shape = RoundedCornerShape(14.dp)
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      // Language & Country
+      FieldLabel(strings.filterLanguageLabel)
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("ar" to "العربية", "en" to "English", "fr" to "Français").forEach { (code, label) ->
+          val selected = groupLanguage == code
           Box(
             modifier =
               Modifier
-                .clip(shape)
-                .background(
-                  if (selected) {
-                    Brush.horizontalGradient(listOf(NeonBlueStart, PurpleAccentStart))
-                  } else {
-                    Brush.horizontalGradient(listOf(colors.chipInactiveBg, colors.chipInactiveBg))
-                  }
-                )
-                .border(1.dp, if (selected) Color.Transparent else colors.cardBorder, shape)
-                .clickable { category = item }
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-                .testTag("publish_cat_${item.id}"),
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (selected) NeonBlueStart else colors.chipInactiveBg)
+                .clickable { groupLanguage = code }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+          ) {
+            Text(label, color = if (selected) Color.White else colors.textPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      FieldLabel(strings.filterCountryLabel)
+      LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(CountryOptions.codes.drop(1)) { code ->
+          val selected = country == code
+          Box(
+            modifier =
+              Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (selected) NeonBlueStart else colors.chipInactiveBg)
+                .clickable { country = code }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
           ) {
             Text(
-              text = item.localizedLabel(strings),
+              text = CountryOptions.label(code, strings),
               color = if (selected) Color.White else colors.textPrimary,
-              style = MaterialTheme.typography.labelLarge,
+              style = MaterialTheme.typography.labelMedium,
               fontWeight = FontWeight.SemiBold,
             )
           }
         }
       }
 
-      Spacer(modifier = Modifier.height(16.dp))
+      Spacer(modifier = Modifier.height(14.dp))
 
-      // Invite Link Input with WhatsApp / Telegram Validation
-      Text(
-        text = strings.inviteUrlLabel,
-        color = colors.textPrimary,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-      )
-      Spacer(modifier = Modifier.height(8.dp))
+      // Tags & Approximate Member Count
+      FieldLabel(strings.tagsLabel)
       GlassInputBox(
-        value = inviteUrl,
-        onValueChange = {
-          inviteUrl = it
-          if (inviteError != null) inviteError = null
-        },
-        placeholder = strings.inviteUrlPlaceholder,
+        value = tagsText,
+        onValueChange = { tagsText = it },
+        placeholder = strings.tagsPlaceholder,
         singleLine = true,
         showTrailingChevron = false,
-        testTag = "publish_invite_input",
+        testTag = "publish_tags_input",
       )
-      if (inviteError != null) {
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-          text = inviteError!!,
-          color = BadgeRed,
-          style = MaterialTheme.typography.labelMedium,
-        )
-      }
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      FieldLabel(strings.memberCountLabel)
+      GlassInputBox(
+        value = memberCountText,
+        onValueChange = { memberCountText = it.filter { ch -> ch.isDigit() } },
+        placeholder = "0",
+        singleLine = true,
+        showTrailingChevron = false,
+        keyboardType = KeyboardType.Number,
+        testTag = "publish_members_input",
+      )
+
+      ErrorLabel(generalError)
 
       Spacer(modifier = Modifier.height(22.dp))
 
-      // Full-Width Blue-to-Purple Gradient Submit Button
-      NeonGradientButton(
-        text = strings.createGroupButton,
-        gradientColors = listOf(NeonBlueEnd, NeonBlueStart, PurpleAccentStart, PurpleAccentEnd),
-        onClick = ::validateAndSubmit,
-        modifier = Modifier.testTag("publish_submit_button"),
-      )
+      if (isSubmitting) {
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+          CircularProgressIndicator(color = NeonBlueEnd, modifier = Modifier.size(36.dp))
+        }
+      } else {
+        NeonGradientButton(
+          text = strings.createGroupButton,
+          gradientColors = listOf(NeonBlueEnd, NeonBlueStart, PurpleAccentStart, PurpleAccentEnd),
+          onClick = ::validateAndSubmit,
+          modifier = Modifier.testTag("publish_submit_button"),
+        )
+      }
 
       Spacer(modifier = Modifier.height(28.dp))
     }
+  }
+}
+
+@Composable
+private fun FieldLabel(text: String) {
+  val colors = LocalGroupHubColors.current
+  Text(
+    text = text,
+    color = colors.textPrimary,
+    style = MaterialTheme.typography.titleMedium,
+    fontWeight = FontWeight.SemiBold,
+  )
+  Spacer(modifier = Modifier.height(6.dp))
+}
+
+@Composable
+private fun ErrorLabel(text: String?) {
+  if (text != null) {
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(text = text, color = BadgeRed, style = MaterialTheme.typography.labelMedium)
   }
 }
 
@@ -424,7 +461,8 @@ private fun GlassInputBox(
   singleLine: Boolean,
   showTrailingChevron: Boolean,
   testTag: String,
-  minHeightDp: Int = 54,
+  minHeightDp: Int = 52,
+  keyboardType: KeyboardType = KeyboardType.Text,
 ) {
   val colors = LocalGroupHubColors.current
   val shape = RoundedCornerShape(16.dp)
@@ -432,7 +470,7 @@ private fun GlassInputBox(
     modifier =
       Modifier
         .fillMaxWidth()
-        .height(if (singleLine) minHeightDp.dp else minHeightDp.dp)
+        .height(minHeightDp.dp)
         .clip(shape)
         .background(colors.inputBg)
         .border(1.dp, colors.cardBorder, shape)
@@ -445,28 +483,20 @@ private fun GlassInputBox(
     ) {
       Box(modifier = Modifier.weight(1f)) {
         if (value.isEmpty()) {
-          Text(
-            text = placeholder,
-            color = colors.textMuted,
-            style = MaterialTheme.typography.bodyLarge,
-          )
+          Text(placeholder, color = colors.textMuted, style = MaterialTheme.typography.bodyLarge)
         }
         BasicTextField(
           value = value,
           onValueChange = onValueChange,
           singleLine = singleLine,
+          keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
           textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
           cursorBrush = SolidColor(NeonBlueEnd),
           modifier = Modifier.fillMaxWidth().testTag(testTag),
         )
       }
       if (showTrailingChevron) {
-        Icon(
-          imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-          contentDescription = null,
-          tint = colors.textMuted,
-          modifier = Modifier.size(20.dp),
-        )
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = colors.textMuted, modifier = Modifier.size(20.dp))
       }
     }
   }
@@ -488,11 +518,8 @@ private fun PlatformChoiceChip(
         .height(48.dp)
         .clip(shape)
         .background(
-          if (selected) {
-            Brush.horizontalGradient(listOf(NeonBlueStart, NeonBlueEnd))
-          } else {
-            Brush.horizontalGradient(listOf(colors.chipInactiveBg, colors.chipInactiveBg))
-          }
+          if (selected) Brush.horizontalGradient(listOf(NeonBlueStart, NeonBlueEnd))
+          else Brush.horizontalGradient(listOf(colors.chipInactiveBg, colors.chipInactiveBg))
         )
         .border(1.dp, if (selected) Color.Transparent else colors.cardBorder, shape)
         .clickable(onClick = onClick)
