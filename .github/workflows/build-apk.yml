@@ -1,12 +1,22 @@
-name: Build Debug APK
+name: Build and Release APK
 
 on:
   push:
     branches: [main]
+    tags:
+      - 'v*'
   workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag (e.g. v1.0.1) - leave empty to auto-generate'
+        required: false
+        type: string
+
+permissions:
+  contents: write
 
 jobs:
-  build-debug-apk:
+  build-and-release:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -52,9 +62,33 @@ jobs:
           done
           exit 1
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - name: Prepare release APK
+        id: prep_apk
+        run: |
+          RUN_NUM="${GITHUB_RUN_NUMBER:-1}"
+          if [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          elif [ -n "${{ inputs.tag_name }}" ]; then
+            TAG="${{ inputs.tag_name }}"
+          else
+            TAG="v1.0.${RUN_NUM}"
+          fi
+          APK_NAME="GroupHub-${TAG}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$APK_NAME"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: app-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          tag_name: ${{ steps.prep_apk.outputs.tag }}
+          name: GroupHub ${{ steps.prep_apk.outputs.tag }}
+          body: |
+            Automated build for **GroupHub** (`${{ steps.prep_apk.outputs.tag }}`).
+            - Build number: `#${{ github.run_number }}`
+            - Commit: `${{ github.sha }}`
+          files: ${{ steps.prep_apk.outputs.apk_name }}
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
