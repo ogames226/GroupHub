@@ -22,6 +22,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
+          cache-disabled: false
 
       - name: Restore secret files
         env:
@@ -38,7 +39,18 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36.1" || true
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug --stacktrace --no-daemon
+        run: |
+          for attempt in 1 2 3; do
+            echo "Build attempt $attempt..."
+            if gradle :app:assembleDebug --no-configuration-cache --refresh-dependencies --stacktrace --no-daemon; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Build failed, waiting 15s before retry..."
+              sleep 15
+            fi
+          done
+          exit 1
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
