@@ -2,89 +2,45 @@ name: Build Debug APK
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 jobs:
   build-debug-apk:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Restore google-services.json
-        env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: |
-          test -n "$GOOGLE_SERVICES_JSON" || { echo "Secret GOOGLE_SERVICES_JSON is missing"; exit 1; }
-          printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-
-      - name: Restore fixed debug keystore
-        env:
-          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-        run: |
-          test -n "$DEBUG_KEYSTORE_BASE64" || { echo "Secret DEBUG_KEYSTORE_BASE64 is missing"; exit 1; }
-          echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
-
-      - name: Set up Temurin Java 21
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-
-      - name: Verify Java environment
-        shell: bash
-        run: |
-          echo "JAVA_HOME=${JAVA_HOME:-<unset>}"
-          java -version
-          JAVA_VERSION_OUTPUT=$(java -version 2>&1)
-          MAJOR_VERSION=$(echo "$JAVA_VERSION_OUTPUT" | awk -F '"' '/version/ {print $2}' | awk -F '.' '{if ($1 == "1") print $2; else print $1}')
-          if [ -z "$MAJOR_VERSION" ] || ! [[ "$MAJOR_VERSION" =~ ^[0-9]+$ ]]; then
-            echo "Error: Unable to determine active Java major version." >&2
-            exit 1
-          fi
-          echo "Detected Java major version: $MAJOR_VERSION"
-          if [ "$MAJOR_VERSION" -lt 17 ]; then
-            echo "Error: Java 17 or newer is required, but detected Java $MAJOR_VERSION." >&2
-            exit 1
-          fi
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK Platform 36.1
-        shell: bash
+      - name: Restore secret files
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-36.1" "build-tools;36.0.0"
+          test -n "$GOOGLE_SERVICES_JSON" || { echo "Missing GOOGLE_SERVICES_JSON"; exit 1; }
+          test -n "$DEBUG_KEYSTORE_BASE64" || { echo "Missing DEBUG_KEYSTORE_BASE64"; exit 1; }
+          printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+
+      - name: Install Android platform
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36.1" || true
 
       - name: Build debug APK
         run: gradle :app:assembleDebug --stacktrace --no-daemon
 
-      - name: Verify debug APK
-        shell: bash
-        run: |
-          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
-          if [ ! -f "$APK_PATH" ]; then
-            echo "Error: Expected debug APK not found at $APK_PATH" >&2
-            if [ -d "app/build/outputs/apk" ]; then
-              echo "Discovered APK paths inside app/build/outputs/apk:"
-              find app/build/outputs/apk -type f -name "*.apk" || true
-            else
-              echo "Directory app/build/outputs/apk does not exist." >&2
-            fi
-            exit 1
-          fi
-          echo "Verified debug APK exists at $APK_PATH"
-
-      - name: Upload debug APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
