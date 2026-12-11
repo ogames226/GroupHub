@@ -30,14 +30,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
+import com.example.model.AiDiscoveryMatch
 import com.example.model.AsyncState
 import com.example.model.CategoryItem
 import com.example.model.CountryOptions
@@ -89,6 +95,7 @@ import com.example.ui.components.GroupRowCard
 import com.example.ui.components.LoadingSkeletonList
 import com.example.ui.components.OfflineBanner
 import com.example.ui.components.PressableScaleBox
+import com.example.ui.components.QrScannerDialog
 import com.example.ui.components.RocketIllustration3D
 import com.example.ui.components.TelegramBadgeIcon
 import com.example.ui.components.VerifiedBadgeIcon
@@ -100,18 +107,21 @@ import com.example.ui.theme.NeonBlueEnd
 import com.example.ui.theme.NeonBlueStart
 import com.example.ui.theme.PurpleAccentEnd
 import com.example.ui.theme.PurpleAccentStart
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
   groupsState: AsyncState<List<GroupItem>>,
   featuredGroups: List<GroupItem>,
-  trendingGroups: List<GroupItem>,
+  weeklyTrendingGroups: List<GroupItem>,
   recentlyViewed: List<GroupItem>,
   categories: List<CategoryItem>,
+  availableTags: List<String>,
   searchQuery: String,
   platformFilter: PlatformFilter,
   selectedCategoryId: String?,
+  selectedTagFilter: String?,
   selectedLanguageFilter: String,
   selectedCountryFilter: String,
   sortOption: SortOption,
@@ -124,6 +134,7 @@ fun HomeScreen(
   onSearchQueryChanged: (String) -> Unit,
   onPlatformFilterSelected: (PlatformFilter) -> Unit,
   onClearCategoryFilter: () -> Unit,
+  onTagFilterSelected: (String?) -> Unit,
   onLanguageFilterSelected: (String) -> Unit,
   onCountryFilterSelected: (String) -> Unit,
   onSortOptionSelected: (SortOption) -> Unit,
@@ -133,12 +144,23 @@ fun HomeScreen(
   onRefresh: () -> Unit,
   onOpenCategories: () -> Unit,
   onOpenNotifications: () -> Unit,
+  onRandomDiscovery: () -> Unit,
+  onQrCodeScanned: (String) -> Unit,
+  onAskAiAssistant: suspend (String) -> List<AiDiscoveryMatch>,
   onGroupClick: (GroupItem) -> Unit,
   onToggleFavorite: (GroupItem) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val colors = LocalGroupHubColors.current
+  val scope = rememberCoroutineScope()
   var showFilterSheet by remember { mutableStateOf(false) }
+  var showQrScanner by remember { mutableStateOf(false) }
+  var showAiSheet by remember { mutableStateOf(false) }
+
+  var aiQuery by remember { mutableStateOf("") }
+  var aiResults by remember { mutableStateOf<List<AiDiscoveryMatch>>(emptyList()) }
+  var aiHasSearched by remember { mutableStateOf(false) }
+  var isAiLoading by remember { mutableStateOf(false) }
 
   val categoryMap = remember(categories) { categories.associateBy { it.id } }
   val activeCategory = selectedCategoryId?.let { categoryMap[it] }
@@ -156,7 +178,7 @@ fun HomeScreen(
     ) {
       Spacer(modifier = Modifier.height(10.dp))
 
-      // Top Header: GroupHub Brand Logo + Notification Bell
+      // Top Header: GroupHub Brand Logo + QR Scanner + Notification Bell
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -207,34 +229,48 @@ fun HomeScreen(
           }
         }
 
-        IconButton(
-          onClick = onOpenNotifications,
-          modifier = Modifier.size(48.dp).testTag("home_notifications_button"),
-        ) {
-          Box {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          IconButton(
+            onClick = { showQrScanner = true },
+            modifier = Modifier.size(48.dp).testTag("home_scan_qr_button"),
+          ) {
             Icon(
-              imageVector = Icons.Outlined.Notifications,
-              contentDescription = strings.notificationsTitle,
-              tint = colors.textPrimary,
-              modifier = Modifier.size(28.dp),
+              imageVector = Icons.Rounded.QrCodeScanner,
+              contentDescription = strings.scanQrTooltip,
+              tint = NeonBlueEnd,
+              modifier = Modifier.size(26.dp),
             )
-            if (unreadAlertCount > 0) {
-              Box(
-                modifier =
-                  Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 4.dp, y = (-3).dp)
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(BadgeRed),
-                contentAlignment = Alignment.Center,
-              ) {
-                Text(
-                  text = if (unreadAlertCount > 9) "9+" else "$unreadAlertCount",
-                  color = Color.White,
-                  fontSize = 10.sp,
-                  fontWeight = FontWeight.Bold,
-                )
+          }
+
+          IconButton(
+            onClick = onOpenNotifications,
+            modifier = Modifier.size(48.dp).testTag("home_notifications_button"),
+          ) {
+            Box {
+              Icon(
+                imageVector = Icons.Outlined.Notifications,
+                contentDescription = strings.notificationsTitle,
+                tint = colors.textPrimary,
+                modifier = Modifier.size(28.dp),
+              )
+              if (unreadAlertCount > 0) {
+                Box(
+                  modifier =
+                    Modifier
+                      .align(Alignment.TopEnd)
+                      .offset(x = 4.dp, y = (-3).dp)
+                      .size(18.dp)
+                      .clip(CircleShape)
+                      .background(BadgeRed),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Text(
+                    text = if (unreadAlertCount > 9) "9+" else "$unreadAlertCount",
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                  )
+                }
               }
             }
           }
@@ -357,7 +393,36 @@ fun HomeScreen(
         )
       }
 
-      if (activeCategory != null || hasActiveAdvancedFilter) {
+      // Popular Sub-Tag Filter Chips
+      if (availableTags.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(8.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          items(availableTags) { tag ->
+            val selected = selectedTagFilter.equals(tag, ignoreCase = true)
+            Box(
+              modifier =
+                Modifier
+                  .clip(RoundedCornerShape(12.dp))
+                  .background(
+                    if (selected) Brush.horizontalGradient(listOf(NeonBlueStart, PurpleAccentStart))
+                    else Brush.horizontalGradient(listOf(colors.chipInactiveBg, colors.chipInactiveBg))
+                  )
+                  .border(1.dp, if (selected) Color.Transparent else colors.cardBorder, RoundedCornerShape(12.dp))
+                  .clickable { onTagFilterSelected(tag) }
+                  .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+              Text(
+                text = "#$tag",
+                color = if (selected) Color.White else colors.textSecondary,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+              )
+            }
+          }
+        }
+      }
+
+      if (activeCategory != null || selectedTagFilter != null || hasActiveAdvancedFilter) {
         Spacer(modifier = Modifier.height(8.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           if (activeCategory != null) {
@@ -365,6 +430,14 @@ fun HomeScreen(
               RemovableFilterTag(
                 text = activeCategory.localizedName(language),
                 onClick = onClearCategoryFilter,
+              )
+            }
+          }
+          if (selectedTagFilter != null) {
+            item {
+              RemovableFilterTag(
+                text = "#$selectedTagFilter",
+                onClick = { onTagFilterSelected(null) },
               )
             }
           }
@@ -424,12 +497,13 @@ fun HomeScreen(
               searchQuery.isBlank() &&
                 platformFilter == PlatformFilter.ALL &&
                 selectedCategoryId == null &&
+                selectedTagFilter == null &&
                 selectedLanguageFilter == "ALL" &&
                 selectedCountryFilter == "ALL"
 
             LazyColumn(
               modifier = Modifier.fillMaxSize().testTag("home_groups_list"),
-              contentPadding = PaddingValues(bottom = 20.dp),
+              contentPadding = PaddingValues(bottom = 84.dp),
               verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
               // Promo Banner
@@ -489,6 +563,67 @@ fun HomeScreen(
                 }
               }
 
+              // Quick Discovery Bar: Feeling Lucky + AI Assistant
+              item {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Box(
+                    modifier =
+                      Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF1E293B), Color(0xFF312E81))))
+                        .border(1.dp, NeonBlueEnd.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .clickable(onClick = onRandomDiscovery)
+                        .padding(horizontal = 10.dp)
+                        .testTag("home_random_discovery_button"),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                      Icon(Icons.Rounded.Casino, null, tint = CrownGold, modifier = Modifier.size(18.dp))
+                      Spacer(modifier = Modifier.width(6.dp))
+                      Text(
+                        text = strings.randomDiscoveryButton,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                  }
+
+                  Box(
+                    modifier =
+                      Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Brush.horizontalGradient(listOf(NeonBlueStart, PurpleAccentEnd)))
+                        .clickable { showAiSheet = true }
+                        .padding(horizontal = 10.dp)
+                        .testTag("home_ai_assistant_inline_button"),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                      Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                      Spacer(modifier = Modifier.width(6.dp))
+                      Text(
+                        text = strings.aiAssistantTitle,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                  }
+                }
+              }
+
               // Featured Carousel
               if (isUnfilteredBrowse && featuredGroups.isNotEmpty()) {
                 item {
@@ -499,9 +634,10 @@ fun HomeScreen(
                   Spacer(modifier = Modifier.height(8.dp))
                   LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(items = featuredGroups, key = { "feat_${it.id}" }) { group ->
+                      val iconKey = group.customIconKey.ifBlank { categoryMap[group.categoryId]?.iconKey ?: group.categoryId }
                       FeaturedCarouselCard(
                         group = group,
-                        iconKey = categoryMap[group.categoryId]?.iconKey ?: group.categoryId,
+                        iconKey = iconKey,
                         memberText = formatMemberCount(group.memberCount, language, strings.memberUnit),
                         onClick = { onGroupClick(group) },
                       )
@@ -510,19 +646,20 @@ fun HomeScreen(
                 }
               }
 
-              // Trending Strip
-              if (isUnfilteredBrowse && trendingGroups.isNotEmpty()) {
+              // Weekly Top 10 Trending Strip
+              if (isUnfilteredBrowse && weeklyTrendingGroups.isNotEmpty()) {
                 item {
                   SectionHeaderRow(
-                    title = strings.trendingSectionTitle,
+                    title = strings.weeklyTopTenTitle,
                     icon = { Icon(Icons.Rounded.LocalFireDepartment, null, tint = CrownGold, modifier = Modifier.size(20.dp)) },
                   )
                   Spacer(modifier = Modifier.height(8.dp))
                   LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(items = trendingGroups, key = { "trend_${it.id}" }) { group ->
+                    items(items = weeklyTrendingGroups, key = { "trend_${it.id}" }) { group ->
+                      val iconKey = group.customIconKey.ifBlank { categoryMap[group.categoryId]?.iconKey ?: group.categoryId }
                       CompactGroupPillCard(
                         group = group,
-                        iconKey = categoryMap[group.categoryId]?.iconKey ?: group.categoryId,
+                        iconKey = iconKey,
                         subtitle = "${group.joinCount} ${strings.joinsUnit}",
                         onClick = { onGroupClick(group) },
                       )
@@ -541,9 +678,10 @@ fun HomeScreen(
                   Spacer(modifier = Modifier.height(8.dp))
                   LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(items = recentlyViewed, key = { "recent_${it.id}" }) { group ->
+                      val iconKey = group.customIconKey.ifBlank { categoryMap[group.categoryId]?.iconKey ?: group.categoryId }
                       CompactGroupPillCard(
                         group = group,
-                        iconKey = categoryMap[group.categoryId]?.iconKey ?: group.categoryId,
+                        iconKey = iconKey,
                         subtitle = formatMemberCount(group.memberCount, language, strings.memberUnit),
                         onClick = { onGroupClick(group) },
                       )
@@ -612,6 +750,176 @@ fun HomeScreen(
             }
           }
         }
+      }
+    }
+
+    // Floating AI Discovery Assistant FAB
+    Box(
+      modifier =
+        Modifier
+          .align(Alignment.BottomEnd)
+          .padding(end = 16.dp, bottom = 14.dp)
+          .shadow(14.dp, CircleShape, ambientColor = NeonBlueStart, spotColor = PurpleAccentEnd)
+          .size(54.dp)
+          .clip(CircleShape)
+          .background(Brush.linearGradient(listOf(NeonBlueStart, PurpleAccentEnd)))
+          .border(1.5.dp, Color.White.copy(alpha = 0.4f), CircleShape)
+          .clickable { showAiSheet = true }
+          .testTag("home_ai_fab"),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.AutoAwesome,
+        contentDescription = strings.aiAssistantTitle,
+        tint = Color.White,
+        modifier = Modifier.size(26.dp),
+      )
+    }
+  }
+
+  // QR Scanner Dialog
+  if (showQrScanner) {
+    QrScannerDialog(
+      strings = strings,
+      onDismiss = { showQrScanner = false },
+      onCodeDetected = { raw ->
+        showQrScanner = false
+        onQrCodeScanned(raw)
+      },
+    )
+  }
+
+  // AI Semantic Discovery Assistant Sheet
+  if (showAiSheet) {
+    ModalBottomSheet(
+      onDismissRequest = { showAiSheet = false },
+      containerColor = colors.surfaceElevated,
+      contentColor = colors.textPrimary,
+    ) {
+      Column(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(Icons.Rounded.AutoAwesome, null, tint = NeonBlueEnd, modifier = Modifier.size(24.dp))
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(strings.aiAssistantTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(strings.aiAssistantSubtitle, color = colors.textSecondary, style = MaterialTheme.typography.bodySmall)
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Box(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .height(50.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .background(colors.inputBg)
+              .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
+              .padding(horizontal = 14.dp),
+          contentAlignment = Alignment.CenterStart,
+        ) {
+          if (aiQuery.isEmpty()) {
+            Text(strings.aiAssistantPlaceholder, color = colors.textMuted, style = MaterialTheme.typography.bodyMedium)
+          }
+          BasicTextField(
+            value = aiQuery,
+            onValueChange = { aiQuery = it },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
+            cursorBrush = SolidColor(NeonBlueEnd),
+            modifier = Modifier.fillMaxWidth().testTag("ai_assistant_input"),
+          )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Button(
+          onClick = {
+            if (aiQuery.isNotBlank() && !isAiLoading) {
+              isAiLoading = true
+              scope.launch {
+                aiResults = onAskAiAssistant(aiQuery.trim())
+                aiHasSearched = true
+                isAiLoading = false
+              }
+            }
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = NeonBlueStart),
+          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("ai_assistant_submit"),
+        ) {
+          if (isAiLoading) {
+            CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+          } else {
+            Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(strings.aiAssistantAskButton, color = Color.White, fontWeight = FontWeight.Bold)
+          }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+        if (aiHasSearched && aiResults.isEmpty() && !isAiLoading) {
+          Text(
+            text = strings.aiAssistantEmptyHint,
+            color = colors.textSecondary,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+          )
+        } else {
+          aiResults.forEach { match ->
+            val iconKey = match.group.customIconKey.ifBlank { categoryMap[match.group.categoryId]?.iconKey ?: match.group.categoryId }
+            GlassCard(
+              cornerRadius = 16.dp,
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .padding(vertical = 4.dp)
+                  .clickable {
+                    showAiSheet = false
+                    onGroupClick(match.group)
+                  },
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                GroupAvatarArt(iconKey = iconKey, imageUrl = match.group.imageUrl, size = 46.dp)
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                      text = match.group.name,
+                      color = colors.textPrimary,
+                      style = MaterialTheme.typography.titleSmall,
+                      fontWeight = FontWeight.Bold,
+                      modifier = Modifier.weight(1f, fill = false),
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                      text = "${match.matchScore}%",
+                      color = NeonBlueEnd,
+                      style = MaterialTheme.typography.labelSmall,
+                      fontWeight = FontWeight.Bold,
+                    )
+                  }
+                  Text(
+                    text = match.reason,
+                    color = colors.textSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+            }
+          }
+        }
+        Spacer(modifier = Modifier.height(20.dp))
       }
     }
   }

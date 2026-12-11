@@ -12,7 +12,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable object SettingsRoute
 
-@Serializable object PublishGroupRoute
+@Serializable data class PublishGroupRoute(val initialInviteUrl: String = "")
 
 @Serializable data class GroupDetailsRoute(val groupId: String)
 

@@ -20,6 +20,12 @@ interface GroupDao {
   @Query("DELETE FROM favorite_groups WHERE id = :groupId")
   suspend fun removeFavorite(groupId: String)
 
+  @Query("UPDATE favorite_groups SET folderName = :folderName WHERE id = :groupId")
+  suspend fun updateFavoriteFolder(groupId: String, folderName: String)
+
+  @Query("UPDATE favorite_groups SET folderName = 'DEFAULT' WHERE folderName = :folderName")
+  suspend fun resetFolderToDefault(folderName: String)
+
   @Query("SELECT * FROM recently_viewed ORDER BY viewedAtMillis DESC LIMIT 12")
   fun observeRecentlyViewed(): Flow<List<RecentlyViewedEntity>>
 

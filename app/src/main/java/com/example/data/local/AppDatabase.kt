@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
   entities = [FavoriteGroupEntity::class, RecentlyViewedEntity::class],
-  version = 2,
+  version = 3,
   exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -73,6 +73,15 @@ abstract class AppDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_2_3 =
+      object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "ALTER TABLE favorite_groups ADD COLUMN folderName TEXT NOT NULL DEFAULT 'DEFAULT'"
+          )
+        }
+      }
+
     fun getInstance(context: Context): AppDatabase =
       instance
         ?: synchronized(this) {
@@ -82,7 +91,9 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 "grouphub.db",
               )
-              .addMigrations(MIGRATION_1_2)
+              .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+              .fallbackToDestructiveMigration(dropAllTables = true)
+              .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
               .build()
               .also { instance = it }
         }

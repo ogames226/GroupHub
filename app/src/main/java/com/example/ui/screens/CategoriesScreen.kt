@@ -22,20 +22,29 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,6 +67,7 @@ import com.example.ui.theme.NeonBlueEnd
 @Composable
 fun CategoriesScreen(
   categoriesState: AsyncState<List<CategoryItem>>,
+  categoryCounts: Map<String, Int> = emptyMap(),
   language: AppLanguage,
   strings: AppStrings,
   onBack: () -> Unit,
@@ -67,6 +77,7 @@ fun CategoriesScreen(
   modifier: Modifier = Modifier,
 ) {
   val colors = LocalGroupHubColors.current
+  var searchQuery by remember { mutableStateOf("") }
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
@@ -99,7 +110,54 @@ fun CategoriesScreen(
         )
       }
 
-      Spacer(modifier = Modifier.height(10.dp))
+      Spacer(modifier = Modifier.height(8.dp))
+
+      // Category search bar
+      Box(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.inputBg)
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.CenterStart,
+      ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+          Icon(Icons.Rounded.Search, null, tint = colors.textSecondary, modifier = Modifier.size(20.dp))
+          Spacer(modifier = Modifier.width(10.dp))
+          Box(modifier = Modifier.weight(1f)) {
+            if (searchQuery.isEmpty()) {
+              Text(
+                text = strings.searchCategoriesPlaceholder,
+                color = colors.textMuted,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            BasicTextField(
+              value = searchQuery,
+              onValueChange = { searchQuery = it },
+              singleLine = true,
+              textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
+              cursorBrush = SolidColor(NeonBlueEnd),
+              modifier = Modifier.fillMaxWidth().testTag("categories_search_input"),
+            )
+          }
+          if (searchQuery.isNotEmpty()) {
+            IconButton(
+              onClick = { searchQuery = "" },
+              modifier = Modifier.size(36.dp),
+            ) {
+              Icon(Icons.Rounded.Close, strings.clearCategoryFilter, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(12.dp))
 
       when (categoriesState) {
         is AsyncState.Loading -> {
@@ -116,7 +174,21 @@ fun CategoriesScreen(
         }
 
         is AsyncState.Success -> {
-          val categories = categoriesState.data
+          val q = searchQuery.trim().lowercase()
+          val categories =
+            remember(categoriesState.data, q) {
+              if (q.isEmpty()) {
+                categoriesState.data
+              } else {
+                categoriesState.data.filter { cat ->
+                  cat.nameAr.lowercase().contains(q) ||
+                    cat.nameEn.lowercase().contains(q) ||
+                    cat.nameFr.lowercase().contains(q) ||
+                    cat.id.lowercase().contains(q)
+                }
+              }
+            }
+
           if (categories.isEmpty()) {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
               Column(
@@ -147,18 +219,19 @@ fun CategoriesScreen(
               modifier = Modifier.weight(1f).fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(12.dp),
               verticalArrangement = Arrangement.spacedBy(12.dp),
-              contentPadding = PaddingValues(bottom = 20.dp),
+              contentPadding = PaddingValues(bottom = 24.dp),
             ) {
               items(items = categories, key = { it.id }) { category ->
                 val theme = categoryVisualTheme(category.iconKey)
                 val bgList = if (colors.isDark) theme.darkBg else theme.lightBg
                 val shape = RoundedCornerShape(20.dp)
+                val groupCount = categoryCounts[category.id] ?: 0
                 PressableScaleBox(
                   onClick = { onCategorySelected(category) },
                   modifier =
                     Modifier
                       .fillMaxWidth()
-                      .height(126.dp)
+                      .height(140.dp)
                       .testTag("category_card_${category.id}")
                       .shadow(
                         elevation = 10.dp,
@@ -175,7 +248,7 @@ fun CategoriesScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                   ) {
-                    CategoryIcon3D(iconKey = category.iconKey, size = 56.dp)
+                    CategoryIcon3D(iconKey = category.iconKey, size = 54.dp)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                       text = category.localizedName(language),
@@ -186,6 +259,24 @@ fun CategoriesScreen(
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis,
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Box(
+                      modifier =
+                        Modifier
+                          .clip(RoundedCornerShape(50))
+                          .background(
+                            if (colors.isDark) Color.Black.copy(alpha = 0.28f)
+                            else Color.White.copy(alpha = 0.72f)
+                          )
+                          .padding(horizontal = 10.dp, vertical = 2.dp),
+                    ) {
+                      Text(
+                        text = "$groupCount ${strings.groupsCountSuffix}",
+                        color = theme.accent,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                      )
+                    }
                   }
                 }
               }

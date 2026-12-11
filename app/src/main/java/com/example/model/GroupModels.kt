@@ -140,7 +140,92 @@ data class GroupItem(
   val country: String = "INTL",
   val tags: List<String> = emptyList(),
   val createdBy: String = "",
+  val customIconKey: String = "",
+  val aiSafetyScore: Int = 100,
+  val aiSummary: String = "",
+  val ratingSum: Int = 0,
+  val ratingCount: Int = 0,
+  val folderName: String = "DEFAULT",
+) {
+  val ratingAverage: Double
+    get() = if (ratingCount > 0) ratingSum.toDouble() / ratingCount else 0.0
+
+  val effectiveIconKey: String
+    get() = customIconKey.takeIf { it.isNotBlank() } ?: categoryId
+
+  val activityPulse: ActivityPulseType?
+    get() =
+      when {
+        joinCount >= 15 || isFeatured -> ActivityPulseType.TRENDING_TODAY
+        ratingCount >= 2 && ratingAverage >= 4.0 -> ActivityPulseType.HIGH_ENGAGEMENT
+        isVerified || aiSafetyScore >= 85 -> ActivityPulseType.LINK_CHECKED
+        else -> null
+      }
+}
+
+enum class ActivityPulseType {
+  TRENDING_TODAY,
+  HIGH_ENGAGEMENT,
+  LINK_CHECKED,
+}
+
+@Immutable
+data class GroupReview(
+  val id: String,
+  val groupId: String,
+  val reviewerUid: String,
+  val rating: Int,
+  val feedbackChips: List<String>,
+  val comment: String,
+  val createdAtLabel: String,
 )
+
+@Immutable
+data class AiAutofillResult(
+  val platform: GroupPlatform,
+  val categoryId: String,
+  val iconKey: String,
+  val shortDescription: String,
+  val fullDescription: String,
+  val tags: List<String>,
+  val detectedLanguage: String,
+  val usedCloudAi: Boolean = false,
+)
+
+@Immutable
+data class AiDiscoveryMatch(
+  val group: GroupItem,
+  val reason: String,
+  val matchScore: Int,
+)
+
+@Immutable
+data class AiSafetyResult(
+  val safetyScore: Int,
+  val summary: String,
+  val warnings: List<String>,
+  val isLikelySafe: Boolean,
+  val usedCloudAi: Boolean = false,
+)
+
+enum class ContributorLevel(val minPoints: Int) {
+  BEGINNER(0),
+  EXPLORER(3),
+  AMBASSADOR(10);
+
+  companion object {
+    fun fromStats(submissions: Int, reviews: Int, reports: Int): Pair<ContributorLevel, Int> {
+      val points = submissions * 3 + reviews * 2 + reports
+      val level =
+        when {
+          points >= AMBASSADOR.minPoints -> AMBASSADOR
+          points >= EXPLORER.minPoints -> EXPLORER
+          else -> BEGINNER
+        }
+      return level to points
+    }
+  }
+}
 
 @Immutable
 data class AnnouncementItem(
@@ -195,6 +280,10 @@ data class UserPreferences(
   val safeLinkCheckEnabled: Boolean = true,
   val hideModeratorBadge: Boolean = false,
   val readAnnouncementIds: Set<String> = emptySet(),
+  val favoriteFolders: Set<String> = emptySet(),
+  val submittedGroupsCount: Int = 0,
+  val reviewsPostedCount: Int = 0,
+  val validReportsCount: Int = 0,
 )
 
 sealed interface AsyncState<out T> {

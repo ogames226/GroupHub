@@ -21,12 +21,20 @@ class GroupRepository(private val dao: GroupDao) {
       items.map { it.toDomain(isFav = it.id in favIds) }
     }
 
-  suspend fun toggleFavorite(group: GroupItem) {
+  suspend fun toggleFavorite(group: GroupItem, folderName: String = "DEFAULT") {
     if (group.isFavorite) {
       dao.removeFavorite(group.id)
     } else {
-      dao.upsertFavorite(FavoriteGroupEntity.fromDomain(group))
+      dao.upsertFavorite(FavoriteGroupEntity.fromDomain(group, folderName))
     }
+  }
+
+  suspend fun assignFavoriteFolder(groupId: String, folderName: String) {
+    dao.updateFavoriteFolder(groupId, folderName.ifBlank { "DEFAULT" })
+  }
+
+  suspend fun resetFolder(folderName: String) {
+    dao.resetFolderToDefault(folderName)
   }
 
   suspend fun recordRecentlyViewed(group: GroupItem) {

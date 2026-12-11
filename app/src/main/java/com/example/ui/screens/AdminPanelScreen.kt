@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,6 +43,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Verified
@@ -46,6 +53,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -85,6 +93,7 @@ import com.example.model.GroupPlatform
 import com.example.model.GroupReport
 import com.example.model.GroupStatus
 import com.example.model.PlatformFilter
+import com.example.ui.components.ALL_CURATED_ICON_KEYS
 import com.example.ui.components.CategoryIcon3D
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GroupAvatarArt
@@ -155,6 +164,7 @@ fun AdminPanelScreen(
   onAddDefaultCategories: suspend () -> Result<Unit>,
   onPublishAnnouncement: suspend (title: String, body: String, targetGroupId: String?) -> Result<Unit>,
   onDeleteAnnouncement: (String) -> Unit,
+  onUploadImage: suspend (Uri) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
   onShowMessage: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -517,6 +527,13 @@ fun AdminPanelScreen(
                       Spacer(modifier = Modifier.height(4.dp))
                       Text(g.shortDescription, color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
                       Spacer(modifier = Modifier.height(4.dp))
+                      Text(
+                        text = "${strings.aiSafetyScoreLabel}: ${g.aiSafetyScore}%" + (if (g.aiSummary.isNotBlank()) " · ${g.aiSummary}" else ""),
+                        color = if (g.aiSafetyScore >= 70) WhatsAppGreen else CrownGold,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                      )
+                      Spacer(modifier = Modifier.height(4.dp))
                       Text(g.inviteUrl, color = NeonBlueEnd, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                       Spacer(modifier = Modifier.height(10.dp))
                       Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -755,6 +772,7 @@ fun AdminPanelScreen(
       categories = categories,
       language = language,
       strings = strings,
+      onUploadImage = onUploadImage,
       onDismiss = { showAddGroupDialog = false },
       onSave = { name, shortDesc, fullDesc, platform, catId, invite, img, lang, country, tags, members, status, visible, verified, featured ->
         scope.launch {
@@ -904,6 +922,7 @@ private fun AdminGroupEditorDialog(
   categories: List<CategoryItem>,
   language: AppLanguage,
   strings: AppStrings,
+  onUploadImage: suspend (Uri) -> Result<String>,
   onDismiss: () -> Unit,
   onSave: (
     name: String,
@@ -924,6 +943,7 @@ private fun AdminGroupEditorDialog(
   ) -> Unit,
 ) {
   val colors = LocalGroupHubColors.current
+  val scope = rememberCoroutineScope()
   var name by remember { mutableStateOf(existing?.name ?: "") }
   var shortDesc by remember { mutableStateOf(existing?.shortDescription ?: "") }
   var fullDesc by remember { mutableStateOf(existing?.fullDescription ?: "") }
@@ -940,6 +960,36 @@ private fun AdminGroupEditorDialog(
   var isVerified by remember { mutableStateOf(existing?.isVerified ?: false) }
   var isFeatured by remember { mutableStateOf(existing?.isFeatured ?: false) }
   var validationError by remember { mutableStateOf<String?>(null) }
+  var isUploadingImage by remember { mutableStateOf(false) }
+  var imageUploadError by remember { mutableStateOf<String?>(null) }
+
+  fun handlePickedUri(uri: Uri?) {
+    if (uri == null) return
+    isUploadingImage = true
+    imageUploadError = null
+    scope.launch {
+      val result = onUploadImage(uri)
+      isUploadingImage = false
+      result
+        .onSuccess { uploaded -> imageUrl = uploaded }
+        .onFailure { err -> imageUploadError = err.localizedMessage ?: strings.errorTitle }
+    }
+  }
+
+  val filePickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      handlePickedUri(uri)
+    }
+
+  val photoPickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+      handlePickedUri(uri)
+    }
+
+  val legacyImageLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+      handlePickedUri(uri)
+    }
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -954,6 +1004,87 @@ private fun AdminGroupEditorDialog(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Box(contentAlignment = Alignment.TopEnd) {
+            GroupAvatarArt(
+              iconKey = categoryId.ifBlank { "general" },
+              imageUrl = imageUrl.ifBlank { null },
+              size = 56.dp,
+            )
+            if (isUploadingImage) {
+              Box(
+                modifier =
+                  Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.Black.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center,
+              ) {
+                CircularProgressIndicator(color = NeonBlueEnd, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+              }
+            } else if (imageUrl.isNotBlank()) {
+              Box(
+                modifier =
+                  Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(BadgeRed)
+                    .clickable { imageUrl = "" },
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(Icons.Rounded.Close, strings.closeLabel, tint = Color.White, modifier = Modifier.size(14.dp))
+              }
+            }
+          }
+          Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Button(
+              onClick = {
+                runCatching { filePickerLauncher.launch(arrayOf("image/*")) }
+                  .onFailure {
+                    runCatching { legacyImageLauncher.launch("image/*") }
+                      .onFailure { imageUploadError = strings.errorTitle }
+                  }
+              },
+              enabled = !isUploadingImage,
+              colors = ButtonDefaults.buttonColors(containerColor = NeonBlueStart),
+              shape = RoundedCornerShape(12.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_pick_file_button"),
+            ) {
+              Icon(Icons.Rounded.FolderOpen, null, tint = Color.White, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(strings.pickFromDeviceFiles, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            OutlinedButton(
+              onClick = {
+                runCatching {
+                  photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }.onFailure {
+                  runCatching { legacyImageLauncher.launch("image/*") }
+                    .onFailure { imageUploadError = strings.errorTitle }
+                }
+              },
+              enabled = !isUploadingImage,
+              shape = RoundedCornerShape(12.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_pick_photo_button"),
+            ) {
+              Icon(Icons.Rounded.PhotoLibrary, null, tint = PurpleAccentEnd, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(strings.pickPhotoFromDevice, color = colors.textPrimary, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+          }
+        }
+        if (imageUploadError != null) {
+          Text(imageUploadError!!, color = BadgeRed, style = MaterialTheme.typography.labelSmall)
+        }
         AdminTextField(name, { name = it }, strings.groupNamePlaceholder)
         AdminTextField(shortDesc, { shortDesc = it }, strings.descriptionPlaceholder)
         AdminTextField(fullDesc, { fullDesc = it }, strings.fullDescriptionPlaceholder, singleLine = false)
@@ -1070,9 +1201,7 @@ private fun AdminCategoryEditorDialog(
   var orderText by remember { mutableStateOf((existing?.order ?: nextOrder).toString()) }
   var isVisible by remember { mutableStateOf(existing?.isVisible ?: true) }
 
-  val iconKeys = remember {
-    FirebaseGroupRepository.DEFAULT_ADMIN_CATEGORIES.map { it.iconKey }
-  }
+  val iconKeys = remember { ALL_CURATED_ICON_KEYS }
 
   AlertDialog(
     onDismissRequest = onDismiss,

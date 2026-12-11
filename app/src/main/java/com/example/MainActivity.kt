@@ -64,19 +64,21 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    enableEdgeToEdge()
+    runCatching { enableEdgeToEdge() }
     setContent {
       val viewModel: GroupHubViewModel = viewModel()
       val preferences by viewModel.preferences.collectAsStateWithLifecycle()
 
       LaunchedEffect(preferences.darkMode) {
-        val barStyle =
-          if (preferences.darkMode) {
-            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-          } else {
-            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
-          }
-        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+        runCatching {
+          val barStyle =
+            if (preferences.darkMode) {
+              SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+            } else {
+              SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+            }
+          enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+        }
       }
 
       GroupHubTheme(
@@ -101,7 +103,9 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
   val authState by viewModel.authState.collectAsStateWithLifecycle()
   val filteredGroupsState by viewModel.filteredGroupsState.collectAsStateWithLifecycle()
   val featuredGroups by viewModel.featuredGroups.collectAsStateWithLifecycle()
-  val trendingGroups by viewModel.trendingGroups.collectAsStateWithLifecycle()
+  val weeklyTrendingGroups by viewModel.weeklyTrendingGroups.collectAsStateWithLifecycle()
+  val availableTags by viewModel.availableTags.collectAsStateWithLifecycle()
+  val categoryGroupCounts by viewModel.categoryGroupCounts.collectAsStateWithLifecycle()
   val recentlyViewed by viewModel.recentlyViewed.collectAsStateWithLifecycle()
   val categoriesState by viewModel.categoriesState.collectAsStateWithLifecycle()
   val publicCategories by viewModel.publicCategories.collectAsStateWithLifecycle()
@@ -109,6 +113,7 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
   val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
   val platformFilter by viewModel.platformFilter.collectAsStateWithLifecycle()
   val selectedCategoryId by viewModel.selectedCategoryId.collectAsStateWithLifecycle()
+  val selectedTagFilter by viewModel.selectedTagFilter.collectAsStateWithLifecycle()
   val selectedLanguageFilter by viewModel.selectedLanguageFilter.collectAsStateWithLifecycle()
   val selectedCountryFilter by viewModel.selectedCountryFilter.collectAsStateWithLifecycle()
   val sortOption by viewModel.sortOption.collectAsStateWithLifecycle()
@@ -172,7 +177,7 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
                 BottomNavTab.SETTINGS -> navigateTab(SettingsRoute)
               }
             },
-            onPublishClick = { navController.navigate(PublishGroupRoute) },
+            onPublishClick = { navController.navigate(PublishGroupRoute()) },
           )
         }
       },
@@ -196,12 +201,14 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
             HomeScreen(
               groupsState = filteredGroupsState,
               featuredGroups = featuredGroups,
-              trendingGroups = trendingGroups,
+              weeklyTrendingGroups = weeklyTrendingGroups,
               recentlyViewed = recentlyViewed,
               categories = publicCategories,
+              availableTags = availableTags,
               searchQuery = searchQuery,
               platformFilter = platformFilter,
               selectedCategoryId = selectedCategoryId,
+              selectedTagFilter = selectedTagFilter,
               selectedLanguageFilter = selectedLanguageFilter,
               selectedCountryFilter = selectedCountryFilter,
               sortOption = sortOption,
@@ -214,6 +221,7 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
               onSearchQueryChanged = viewModel::onSearchQueryChanged,
               onPlatformFilterSelected = viewModel::onPlatformFilterSelected,
               onClearCategoryFilter = { viewModel.onCategorySelected(null) },
+              onTagFilterSelected = viewModel::onTagFilterSelected,
               onLanguageFilterSelected = viewModel::onLanguageFilterSelected,
               onCountryFilterSelected = viewModel::onCountryFilterSelected,
               onSortOptionSelected = viewModel::onSortOptionSelected,
@@ -223,6 +231,24 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
               onRefresh = viewModel::refreshGroups,
               onOpenCategories = { navController.navigate(CategoriesRoute) },
               onOpenNotifications = { navigateTab(NotificationsRoute) },
+              onRandomDiscovery = {
+                val randomGroup = viewModel.pickRandomGroup()
+                if (randomGroup != null) {
+                  navController.navigate(GroupDetailsRoute(randomGroup.id))
+                } else {
+                  scope.launch { snackbarHostState.showSnackbar(strings.emptyGroupsTitle) }
+                }
+              },
+              onQrCodeScanned = { raw ->
+                val matched = viewModel.findGroupByInviteUrl(raw)
+                when {
+                  matched != null -> navController.navigate(GroupDetailsRoute(matched.id))
+                  GroupHubViewModel.isValidInviteUrl(raw) ->
+                    navController.navigate(PublishGroupRoute(initialInviteUrl = raw))
+                  else -> scope.launch { snackbarHostState.showSnackbar(strings.scanQrInvalidInvite) }
+                }
+              },
+              onAskAiAssistant = viewModel::askAiAssistant,
               onGroupClick = { group -> navController.navigate(GroupDetailsRoute(group.id)) },
               onToggleFavorite = viewModel::toggleFavorite,
             )
@@ -231,6 +257,7 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
           composable<CategoriesRoute> {
             CategoriesScreen(
               categoriesState = categoriesState,
+              categoryCounts = categoryGroupCounts,
               language = preferences.language,
               strings = strings,
               onBack = { navController.popBackStack() },
@@ -250,9 +277,14 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
           composable<FavoritesRoute> {
             FavoritesScreen(
               favorites = favoriteGroups,
+              recentlyViewed = recentlyViewed,
               categories = publicCategories,
+              customFolders = preferences.favoriteFolders,
               language = preferences.language,
               strings = strings,
+              onAddFolder = viewModel::addFavoriteFolder,
+              onAssignFolder = viewModel::assignFavoriteFolder,
+              onExportLists = viewModel::exportFavoritesText,
               onGroupClick = { group -> navController.navigate(GroupDetailsRoute(group.id)) },
               onToggleFavorite = viewModel::toggleFavorite,
             )
@@ -301,12 +333,16 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
             )
           }
 
-          composable<PublishGroupRoute> {
+          composable<PublishGroupRoute> { backStack ->
+            val route = backStack.toRoute<PublishGroupRoute>()
             PublishGroupScreen(
               categories = publicCategories,
               language = preferences.language,
               strings = strings,
+              initialInviteUrl = route.initialInviteUrl,
               onBack = { navController.popBackStack() },
+              onUploadImage = viewModel::uploadGroupAvatar,
+              onAiAutoFill = viewModel::aiAutoFillGroup,
               onSubmitGroup = viewModel::submitUserGroup,
               onSuccess = {
                 scope.launch { snackbarHostState.showSnackbar(strings.publishPendingSuccessToast) }
@@ -318,6 +354,7 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
           composable<GroupDetailsRoute> { backStack ->
             val route = backStack.toRoute<GroupDetailsRoute>()
             val group by viewModel.observeGroup(route.groupId).collectAsStateWithLifecycle(initialValue = null)
+            val reviews by viewModel.observeGroupReviews(route.groupId).collectAsStateWithLifecycle(initialValue = emptyList())
             val similarGroups =
               remember(group, filteredGroupsState) {
                 group?.let { viewModel.similarGroupsFor(it) } ?: emptyList()
@@ -326,12 +363,16 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
               group = group,
               categories = publicCategories,
               similarGroups = similarGroups,
+              reviews = reviews,
+              safeLinkCheckEnabled = preferences.safeLinkCheckEnabled,
               language = preferences.language,
               strings = strings,
               onBack = { navController.popBackStack() },
               onRecordRecentlyViewed = viewModel::recordRecentlyViewed,
               onJoinGroup = viewModel::trackJoinClick,
               onToggleFavorite = viewModel::toggleFavorite,
+              onSummarizeOrTranslate = viewModel::summarizeOrTranslateGroup,
+              onSubmitReview = viewModel::submitGroupReview,
               onSubmitReport = viewModel::submitReport,
               onSimilarGroupClick = { sim -> navController.navigate(GroupDetailsRoute(sim.id)) },
               onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
@@ -399,6 +440,7 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
                 onAddDefaultCategories = viewModel::adminAddDefaultCategories,
                 onPublishAnnouncement = viewModel::adminPublishAnnouncement,
                 onDeleteAnnouncement = viewModel::adminDeleteAnnouncement,
+                onUploadImage = viewModel::uploadGroupAvatar,
                 onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
               )
             }

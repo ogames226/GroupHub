@@ -31,11 +31,13 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
@@ -60,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
 import com.example.model.AuthState
+import com.example.model.ContributorLevel
 import com.example.model.UserPreferences
 import com.example.ui.components.CrownIcon3D
 import com.example.ui.components.GlassCard
@@ -166,6 +169,64 @@ fun SettingsScreen(
               color = colors.textSecondary,
               style = MaterialTheme.typography.bodyMedium,
             )
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      // Contributor Level & Community Stats Card
+      val (level, points) =
+        remember(preferences.submittedGroupsCount, preferences.reviewsPostedCount, preferences.validReportsCount) {
+          ContributorLevel.fromStats(
+            submissions = preferences.submittedGroupsCount,
+            reviews = preferences.reviewsPostedCount,
+            reports = preferences.validReportsCount,
+          )
+        }
+      val levelLabel =
+        when (level) {
+          ContributorLevel.BEGINNER -> strings.levelBeginner
+          ContributorLevel.EXPLORER -> strings.levelExplorer
+          ContributorLevel.AMBASSADOR -> strings.levelAmbassador
+        }
+      val progressFraction = (points.toFloat() / ContributorLevel.AMBASSADOR.minPoints.toFloat()).coerceIn(0.08f, 1f)
+
+      GlassCard(modifier = Modifier.fillMaxWidth().testTag("settings_contributor_card")) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(Icons.Rounded.WorkspacePremium, null, tint = CrownGold, modifier = Modifier.size(22.dp))
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(strings.contributorCardTitle, color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            Box(
+              modifier =
+                Modifier
+                  .clip(RoundedCornerShape(50))
+                  .background(CrownGold.copy(alpha = 0.16f))
+                  .border(1.dp, CrownGold.copy(alpha = 0.5f), RoundedCornerShape(50))
+                  .padding(horizontal = 10.dp, vertical = 3.dp),
+            ) {
+              Text(levelLabel, color = CrownGold, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            }
+          }
+          Spacer(modifier = Modifier.height(10.dp))
+          LinearProgressIndicator(
+            progress = { progressFraction },
+            color = NeonBlueEnd,
+            trackColor = colors.chipInactiveBg,
+            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)),
+          )
+          Spacer(modifier = Modifier.height(12.dp))
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            ContributorStatCol(preferences.submittedGroupsCount, strings.statSubmissionsLabel)
+            ContributorStatCol(preferences.reviewsPostedCount, strings.statReviewsLabel)
+            ContributorStatCol(preferences.validReportsCount, strings.statReportsLabel)
           }
         }
       }
@@ -412,5 +473,26 @@ private fun SettingsRowItem(
       Spacer(modifier = Modifier.width(6.dp))
     }
     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = colors.textMuted, modifier = Modifier.size(20.dp))
+  }
+}
+
+@Composable
+private fun ContributorStatCol(
+  count: Int,
+  label: String,
+) {
+  val colors = LocalGroupHubColors.current
+  Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Text(
+      text = count.toString(),
+      color = NeonBlueEnd,
+      style = MaterialTheme.typography.titleLarge,
+      fontWeight = FontWeight.ExtraBold,
+    )
+    Text(
+      text = label,
+      color = colors.textSecondary,
+      style = MaterialTheme.typography.labelSmall,
+    )
   }
 }

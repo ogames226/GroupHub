@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.i18n.AppStrings
+import com.example.model.ActivityPulseType
 import com.example.model.GroupItem
 import com.example.model.GroupPlatform
 import com.example.ui.theme.BadgeRed
@@ -95,14 +96,17 @@ fun CosmicBackground(
         .background(Brush.verticalGradient(listOf(colors.bgTop, colors.bgMid, colors.bgBottom)))
   ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
+      if (size.width <= 0f || size.height <= 0f) return@Canvas
+      val topGlowRadius = (size.width * 0.75f).coerceAtLeast(1f)
+      val bottomGlowRadius = (size.width * 0.80f).coerceAtLeast(1f)
       drawCircle(
         brush =
           Brush.radialGradient(
             colors = listOf(colors.glowBlue, Color.Transparent),
             center = Offset(size.width * 0.20f, size.height * 0.10f),
-            radius = size.width * 0.75f,
+            radius = topGlowRadius,
           ),
-        radius = size.width * 0.75f,
+        radius = topGlowRadius,
         center = Offset(size.width * 0.20f, size.height * 0.10f),
       )
       drawCircle(
@@ -110,9 +114,9 @@ fun CosmicBackground(
           Brush.radialGradient(
             colors = listOf(colors.glowPurple, Color.Transparent),
             center = Offset(size.width * 0.85f, size.height * 0.85f),
-            radius = size.width * 0.80f,
+            radius = bottomGlowRadius,
           ),
-        radius = size.width * 0.80f,
+        radius = bottomGlowRadius,
         center = Offset(size.width * 0.85f, size.height * 0.85f),
       )
       if (colors.isDark) {
@@ -583,7 +587,7 @@ fun GroupRowCard(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       GroupAvatarArt(
-        iconKey = categoryIconKey,
+        iconKey = group.customIconKey.ifBlank { categoryIconKey },
         imageUrl = group.imageUrl,
         size = 56.dp,
       )
@@ -614,13 +618,51 @@ fun GroupRowCard(
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(
-          text = formattedMemberCount,
-          color = colors.textMuted,
-          style = MaterialTheme.typography.labelMedium,
-          maxLines = 1,
-        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text(
+            text = formattedMemberCount,
+            color = colors.textMuted,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+          )
+          if (group.ratingCount > 0) {
+            Text(
+              text = "★ ${String.format(java.util.Locale.US, "%.1f", group.ratingAverage)}",
+              color = CrownGold,
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+            )
+          }
+          val pulseLabel =
+            when (group.activityPulse) {
+              ActivityPulseType.TRENDING_TODAY -> strings.pulseTrendingToday
+              ActivityPulseType.HIGH_ENGAGEMENT -> strings.pulseHighEngagement
+              ActivityPulseType.LINK_CHECKED -> strings.pulseLinkChecked
+              null -> null
+            }
+          if (pulseLabel != null) {
+            Box(
+              modifier =
+                Modifier
+                  .clip(RoundedCornerShape(8.dp))
+                  .background(NeonBlueStart.copy(alpha = 0.16f))
+                  .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+              Text(
+                text = pulseLabel,
+                color = NeonBlueEnd,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+              )
+            }
+          }
+        }
       }
 
       Spacer(modifier = Modifier.width(8.dp))

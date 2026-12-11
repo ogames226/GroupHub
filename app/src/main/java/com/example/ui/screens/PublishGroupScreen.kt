@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,8 +23,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -28,10 +36,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.EmojiSymbols
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,31 +68,43 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.remote.DuplicateInviteException
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
+import com.example.model.AiAutofillResult
 import com.example.model.CategoryItem
 import com.example.model.CountryOptions
 import com.example.model.GroupPlatform
 import com.example.ui.GroupHubViewModel
+import com.example.ui.components.ALL_CURATED_ICON_KEYS
+import com.example.ui.components.CategoryIcon3D
+import com.example.ui.components.GlassCard
+import com.example.ui.components.GroupAvatarArt
 import com.example.ui.components.NeonGradientButton
 import com.example.ui.components.TelegramBadgeIcon
 import com.example.ui.components.WhatsAppBadgeIcon
+import com.example.ui.components.categoryVisualTheme
 import com.example.ui.theme.BadgeRed
 import com.example.ui.theme.LocalGroupHubColors
 import com.example.ui.theme.NeonBlueEnd
 import com.example.ui.theme.NeonBlueStart
 import com.example.ui.theme.PurpleAccentEnd
 import com.example.ui.theme.PurpleAccentStart
+import com.example.ui.theme.WhatsAppGreen
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PublishGroupScreen(
   categories: List<CategoryItem>,
   language: AppLanguage,
   strings: AppStrings,
+  initialInviteUrl: String = "",
   onBack: () -> Unit,
+  onUploadImage: suspend (Uri) -> Result<String>,
+  onAiAutoFill: suspend (name: String, inviteUrl: String) -> AiAutofillResult,
   onSubmitGroup: suspend (
     name: String,
     shortDescription: String,
@@ -86,6 +117,7 @@ fun PublishGroupScreen(
     country: String,
     tags: List<String>,
     memberCount: Int,
+    customIconKey: String,
   ) -> Result<String>,
   onSuccess: () -> Unit,
   modifier: Modifier = Modifier,
@@ -96,14 +128,29 @@ fun PublishGroupScreen(
   var groupName by remember { mutableStateOf("") }
   var shortDescription by remember { mutableStateOf("") }
   var fullDescription by remember { mutableStateOf("") }
-  var inviteUrl by remember { mutableStateOf("") }
+  var inviteUrl by remember(initialInviteUrl) { mutableStateOf(initialInviteUrl) }
   var imageUrl by remember { mutableStateOf("") }
+  var customIconKey by remember { mutableStateOf("") }
   var tagsText by remember { mutableStateOf("") }
   var memberCountText by remember { mutableStateOf("") }
-  var platform by remember { mutableStateOf(GroupPlatform.TELEGRAM) }
+  var platform by remember {
+    mutableStateOf(
+      if (initialInviteUrl.contains("whatsapp", ignoreCase = true) || initialInviteUrl.contains("wa.me", ignoreCase = true)) {
+        GroupPlatform.WHATSAPP
+      } else {
+        GroupPlatform.TELEGRAM
+      }
+    )
+  }
   var selectedCategoryId by remember { mutableStateOf(categories.firstOrNull()?.id ?: "") }
   var groupLanguage by remember { mutableStateOf(language.code) }
   var country by remember { mutableStateOf("INTL") }
+
+  var isUploadingImage by remember { mutableStateOf(false) }
+  var imageUploadError by remember { mutableStateOf<String?>(null) }
+  var isAiGenerating by remember { mutableStateOf(false) }
+  var aiBannerMessage by remember { mutableStateOf<String?>(null) }
+  var showIconPickerSheet by remember { mutableStateOf(false) }
 
   var isSubmitting by remember { mutableStateOf(false) }
   var nameError by remember { mutableStateOf<String?>(null) }
@@ -114,6 +161,63 @@ fun PublishGroupScreen(
   LaunchedEffect(categories) {
     if (selectedCategoryId.isBlank() && categories.isNotEmpty()) {
       selectedCategoryId = categories.first().id
+    }
+  }
+
+  fun handlePickedUri(uri: Uri?) {
+    if (uri == null) return
+    isUploadingImage = true
+    imageUploadError = null
+    generalError = null
+    scope.launch {
+      val result = onUploadImage(uri)
+      isUploadingImage = false
+      result
+        .onSuccess { uploaded -> imageUrl = uploaded }
+        .onFailure { err -> imageUploadError = err.localizedMessage ?: strings.errorTitle }
+    }
+  }
+
+  val filePickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      handlePickedUri(uri)
+    }
+
+  val photoPickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+      handlePickedUri(uri)
+    }
+
+  val legacyImageLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+      handlePickedUri(uri)
+    }
+
+  fun triggerAiAutoFill(iconOnly: Boolean) {
+    if (groupName.isBlank() && inviteUrl.isBlank()) {
+      aiBannerMessage = strings.aiNeedInputHint
+      return
+    }
+    if (isAiGenerating) return
+    isAiGenerating = true
+    aiBannerMessage = null
+    scope.launch {
+      val res = onAiAutoFill(groupName, inviteUrl)
+      isAiGenerating = false
+      customIconKey = res.iconKey
+      if (iconOnly) {
+        imageUrl = ""
+      } else {
+        platform = res.platform
+        if (categories.any { it.id == res.categoryId }) {
+          selectedCategoryId = res.categoryId
+        }
+        if (shortDescription.isBlank()) shortDescription = res.shortDescription
+        if (fullDescription.isBlank()) fullDescription = res.fullDescription
+        if (tagsText.isBlank()) tagsText = res.tags.joinToString(", ")
+        groupLanguage = res.detectedLanguage
+      }
+      aiBannerMessage = strings.aiAutoFillSuccess
     }
   }
 
@@ -160,6 +264,7 @@ fun PublishGroupScreen(
             country,
             tags,
             members,
+            customIconKey,
           )
         isSubmitting = false
         res.onSuccess { onSuccess() }.onFailure { err ->
@@ -172,6 +277,8 @@ fun PublishGroupScreen(
       }
     }
   }
+
+  val previewIconKey = customIconKey.ifBlank { selectedCategoryId.ifBlank { "general" } }
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
@@ -200,6 +307,142 @@ fun PublishGroupScreen(
           fontWeight = FontWeight.Bold,
           modifier = Modifier.align(Alignment.Center),
         )
+      }
+
+      Spacer(modifier = Modifier.height(12.dp))
+
+      // Group Avatar Picker Card (Local Photo / 30+ 3D Badges / AI Smart Icon)
+      GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(16.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          Box(contentAlignment = Alignment.TopEnd) {
+            GroupAvatarArt(
+              iconKey = previewIconKey,
+              imageUrl = imageUrl.ifBlank { null },
+              size = 80.dp,
+            )
+            if (isUploadingImage) {
+              Box(
+                modifier =
+                  Modifier
+                    .size(80.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.Black.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center,
+              ) {
+                CircularProgressIndicator(color = NeonBlueEnd, modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+              }
+            } else if (imageUrl.isNotBlank()) {
+              Box(
+                modifier =
+                  Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(BadgeRed)
+                    .clickable { imageUrl = "" },
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(Icons.Rounded.Close, strings.closeLabel, tint = Color.White, modifier = Modifier.size(16.dp))
+              }
+            }
+          }
+
+          Spacer(modifier = Modifier.height(10.dp))
+          Text(
+            text =
+              when {
+                isUploadingImage -> strings.uploadingImageLabel
+                imageUrl.isNotBlank() -> strings.photoSelectedLabel
+                else -> strings.addGroupPhotoSubtitle
+              },
+            color = colors.textSecondary,
+            style = MaterialTheme.typography.bodySmall,
+          )
+          Spacer(modifier = Modifier.height(12.dp))
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Button(
+              onClick = {
+                runCatching {
+                  filePickerLauncher.launch(arrayOf("image/*"))
+                }.onFailure {
+                  runCatching {
+                    legacyImageLauncher.launch("image/*")
+                  }.onFailure {
+                    imageUploadError = strings.errorTitle
+                  }
+                }
+              },
+              enabled = !isUploadingImage,
+              colors = ButtonDefaults.buttonColors(containerColor = NeonBlueStart),
+              shape = RoundedCornerShape(14.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+              modifier = Modifier.weight(1f).height(48.dp).testTag("publish_pick_file_button"),
+            ) {
+              Icon(Icons.Rounded.FolderOpen, null, tint = Color.White, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(strings.pickFromDeviceFiles, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+
+            Button(
+              onClick = {
+                runCatching {
+                  photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }.onFailure {
+                  runCatching {
+                    legacyImageLauncher.launch("image/*")
+                  }.onFailure {
+                    imageUploadError = strings.errorTitle
+                  }
+                }
+              },
+              enabled = !isUploadingImage,
+              colors = ButtonDefaults.buttonColors(containerColor = PurpleAccentStart),
+              shape = RoundedCornerShape(14.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+              modifier = Modifier.weight(1f).height(48.dp).testTag("publish_pick_photo_button"),
+            ) {
+              Icon(Icons.Rounded.PhotoLibrary, null, tint = Color.White, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(strings.pickPhotoFromDevice, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+          }
+
+          Spacer(modifier = Modifier.height(8.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            OutlinedButton(
+              onClick = { showIconPickerSheet = true },
+              shape = RoundedCornerShape(14.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+              modifier = Modifier.weight(1f).height(48.dp).testTag("publish_choose_badge_button"),
+            ) {
+              Icon(Icons.Rounded.EmojiSymbols, null, tint = PurpleAccentEnd, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(strings.chooseBadgeIcon, color = colors.textPrimary, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+
+            OutlinedButton(
+              onClick = { triggerAiAutoFill(iconOnly = true) },
+              enabled = !isAiGenerating,
+              shape = RoundedCornerShape(14.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+              modifier = Modifier.weight(1f).height(48.dp).testTag("publish_ai_icon_button"),
+            ) {
+              Icon(Icons.Rounded.AutoAwesome, null, tint = NeonBlueEnd, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(strings.aiAutoSelectIcon, color = NeonBlueEnd, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+          }
+          ErrorLabel(imageUploadError)
+        }
       }
 
       Spacer(modifier = Modifier.height(14.dp))
@@ -235,6 +478,65 @@ fun PublishGroupScreen(
         testTag = "publish_invite_input",
       )
       ErrorLabel(inviteError)
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      // AI Smart Auto-Fill Card
+      Box(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Brush.horizontalGradient(listOf(Color(0xFF1A2A68), Color(0xFF421C78))))
+            .border(1.dp, Brush.horizontalGradient(listOf(NeonBlueEnd.copy(alpha = 0.7f), PurpleAccentEnd.copy(alpha = 0.7f))), RoundedCornerShape(18.dp))
+            .clickable(enabled = !isAiGenerating) { triggerAiAutoFill(iconOnly = false) }
+            .padding(14.dp)
+            .testTag("publish_ai_autofill_button"),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box(
+            modifier =
+              Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+          ) {
+            if (isAiGenerating) {
+              CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+            } else {
+              Icon(Icons.Rounded.AutoAwesome, null, tint = NeonBlueEnd, modifier = Modifier.size(24.dp))
+            }
+          }
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = if (isAiGenerating) strings.aiGeneratingLabel else strings.aiAutoFillButton,
+              color = Color.White,
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+            )
+            Text(
+              text = strings.aiAutoFillSubtitle,
+              color = Color(0xFFDCE8FF),
+              style = MaterialTheme.typography.bodySmall,
+              maxLines = 2,
+            )
+          }
+        }
+      }
+
+      if (aiBannerMessage != null) {
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(Icons.Rounded.CheckCircle, null, tint = WhatsAppGreen, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(aiBannerMessage!!, color = WhatsAppGreen, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+        }
+      }
 
       Spacer(modifier = Modifier.height(14.dp))
 
@@ -330,10 +632,10 @@ fun PublishGroupScreen(
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      // Image URL (optional)
+      // Optional Direct Image URL
       FieldLabel(strings.imageUrlLabel)
       GlassInputBox(
-        value = imageUrl,
+        value = if (imageUrl.startsWith("data:")) "" else imageUrl,
         onValueChange = { imageUrl = it },
         placeholder = strings.imageUrlPlaceholder,
         singleLine = true,
@@ -429,6 +731,58 @@ fun PublishGroupScreen(
       }
 
       Spacer(modifier = Modifier.height(28.dp))
+    }
+  }
+
+  // 30+ 3D Badge Picker Bottom Sheet
+  if (showIconPickerSheet) {
+    ModalBottomSheet(
+      onDismissRequest = { showIconPickerSheet = false },
+      containerColor = colors.surfaceElevated,
+      contentColor = colors.textPrimary,
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+      ) {
+        Text(
+          text = strings.badgePickerTitle,
+          style = MaterialTheme.typography.titleLarge,
+          fontWeight = FontWeight.Bold,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        LazyVerticalGrid(
+          columns = GridCells.Fixed(4),
+          modifier = Modifier.fillMaxWidth().height(360.dp),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+          contentPadding = PaddingValues(bottom = 16.dp),
+        ) {
+          items(ALL_CURATED_ICON_KEYS) { key ->
+            val theme = categoryVisualTheme(key)
+            val isSelected = customIconKey == key
+            Box(
+              modifier =
+                Modifier
+                  .height(74.dp)
+                  .clip(RoundedCornerShape(16.dp))
+                  .background(Brush.verticalGradient(if (colors.isDark) theme.darkBg else theme.lightBg))
+                  .border(
+                    width = if (isSelected) 2.5.dp else 1.dp,
+                    color = if (isSelected) NeonBlueEnd else theme.accent.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(16.dp),
+                  )
+                  .clickable {
+                    customIconKey = key
+                    imageUrl = ""
+                    showIconPickerSheet = false
+                  },
+              contentAlignment = Alignment.Center,
+            ) {
+              CategoryIcon3D(iconKey = key, size = 44.dp)
+            }
+          }
+        }
+      }
     }
   }
 }

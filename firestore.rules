@@ -53,12 +53,39 @@ service cloud.firestore {
           isSignedIn()
           && resource.data.status == 'approved'
           && resource.data.isVisible == true
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['joinCount'])
-          && request.resource.data.joinCount is int
-          && request.resource.data.joinCount == resource.data.joinCount + 1
+          && (
+            (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['joinCount'])
+              && request.resource.data.joinCount is int
+              && request.resource.data.joinCount == resource.data.joinCount + 1
+            )
+            || (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ratingSum', 'ratingCount'])
+              && request.resource.data.ratingSum is int
+              && request.resource.data.ratingCount is int
+              && request.resource.data.ratingCount >= 0
+              && request.resource.data.ratingSum >= 0
+            )
+          )
         );
 
       allow delete: if isAdmin();
+    }
+
+    match /group_reviews/{reviewId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn()
+        && reviewId == (request.resource.data.groupId + '_' + request.auth.uid)
+        && request.resource.data.reviewerUid == request.auth.uid
+        && request.resource.data.groupId is string
+        && request.resource.data.groupId.size() > 0
+        && request.resource.data.rating is int
+        && request.resource.data.rating >= 1
+        && request.resource.data.rating <= 5
+        && request.resource.data.feedbackChips is list
+        && request.resource.data.comment is string
+        && request.resource.data.comment.size() <= 400;
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.reviewerUid == request.auth.uid);
     }
 
     match /categories/{categoryId} {

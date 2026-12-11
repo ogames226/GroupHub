@@ -25,6 +25,7 @@ data class FavoriteGroupEntity(
   val country: String,
   val tagsCsv: String,
   val savedAtMillis: Long,
+  val folderName: String = "DEFAULT",
 ) {
   fun toDomain(): GroupItem =
     GroupItem(
@@ -47,10 +48,11 @@ data class FavoriteGroupEntity(
       groupLanguage = groupLanguage,
       country = country,
       tags = tagsCsv.split("|").map { it.trim() }.filter { it.isNotEmpty() },
+      folderName = folderName.ifBlank { "DEFAULT" },
     )
 
   companion object {
-    fun fromDomain(item: GroupItem): FavoriteGroupEntity =
+    fun fromDomain(item: GroupItem, folderName: String = item.folderName): FavoriteGroupEntity =
       FavoriteGroupEntity(
         id = item.id,
         name = item.name,
@@ -69,6 +71,7 @@ data class FavoriteGroupEntity(
         country = item.country,
         tagsCsv = item.tags.joinToString("|"),
         savedAtMillis = System.currentTimeMillis(),
+        folderName = folderName.ifBlank { "DEFAULT" },
       )
   }
 }

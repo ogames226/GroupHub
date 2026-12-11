@@ -1,5 +1,7 @@
 package com.example.data.remote
 
+import android.content.Context
+import android.net.Uri
 import android.util.Log
 import com.example.model.AnnouncementItem
 import com.example.model.AuthState
@@ -7,9 +9,11 @@ import com.example.model.CategoryItem
 import com.example.model.GroupItem
 import com.example.model.GroupPlatform
 import com.example.model.GroupReport
+import com.example.model.GroupReview
 import com.example.model.GroupStatus
 import com.example.model.ReportReason
 import com.example.model.SortOption
+import com.example.util.MediaAndQrUtils
 import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
@@ -24,9 +28,11 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.PersistentCacheSettings
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.firestore
+import com.google.firebase.storage.storage
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
@@ -34,6 +40,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
 
 data class PagedGroupsSnapshot(
   val groups: List<GroupItem>,
@@ -46,25 +53,28 @@ class DuplicateReportException : Exception("Already reported")
 class NotAdminException : Exception("Not an authorized admin")
 
 class FirebaseGroupRepository {
-  private val auth: FirebaseAuth = Firebase.auth
-  private val db: FirebaseFirestore = Firebase.firestore.apply {
-    try {
-      firestoreSettings =
-        FirebaseFirestoreSettings.Builder()
-          .setLocalCacheSettings(
-            PersistentCacheSettings.newBuilder().build()
-          )
-          .build()
-    } catch (_: IllegalStateException) {
-      // Firestore settings already initialized
+  private val auth: FirebaseAuth by lazy { Firebase.auth }
+  private val db: FirebaseFirestore by lazy {
+    Firebase.firestore.apply {
+      try {
+        firestoreSettings =
+          FirebaseFirestoreSettings.Builder()
+            .setLocalCacheSettings(
+              PersistentCacheSettings.newBuilder().build()
+            )
+            .build()
+      } catch (_: Throwable) {
+        // Firestore settings already initialized or unsupported on current environment
+      }
     }
   }
 
-  private val groupsCol = db.collection("groups")
-  private val categoriesCol = db.collection("categories")
-  private val reportsCol = db.collection("reports")
-  private val announcementsCol = db.collection("announcements")
-  private val adminsCol = db.collection("admins")
+  private val groupsCol by lazy { db.collection("groups") }
+  private val categoriesCol by lazy { db.collection("categories") }
+  private val reportsCol by lazy { db.collection("reports") }
+  private val announcementsCol by lazy { db.collection("announcements") }
+  private val adminsCol by lazy { db.collection("admins") }
+  private val reviewsCol by lazy { db.collection("group_reviews") }
 
   suspend fun ensureSignedInAnonymously(): Result<String> =
     try {
@@ -86,48 +96,59 @@ class FirebaseGroupRepository {
   fun observeAuthState(): Flow<AuthState> = callbackFlow {
     val listener =
       FirebaseAuth.AuthStateListener { firebaseAuth ->
-        val user = firebaseAuth.currentUser
-        if (user == null) {
-          trySend(AuthState(uid = null, isAnonymous = true, isAdmin = false, isAuthLoading = false))
-        } else if (user.isAnonymous) {
-          trySend(
-            AuthState(
-              uid = user.uid,
-              email = null,
-              isAnonymous = true,
-              isAdmin = false,
-              isAuthLoading = false,
+        runCatching {
+          val user = firebaseAuth.currentUser
+          if (user == null) {
+            trySend(AuthState(uid = null, isAnonymous = true, isAdmin = false, isAuthLoading = false))
+          } else if (user.isAnonymous) {
+            trySend(
+              AuthState(
+                uid = user.uid,
+                email = null,
+                isAnonymous = true,
+                isAdmin = false,
+                isAuthLoading = false,
+              )
             )
-          )
-        } else {
-          // Verify admins/{uid} document
-          adminsCol.document(user.uid).get()
-            .addOnSuccessListener { doc ->
-              trySend(
-                AuthState(
-                  uid = user.uid,
-                  email = user.email,
-                  isAnonymous = false,
-                  isAdmin = doc.exists(),
-                  isAuthLoading = false,
+          } else {
+            // Verify admins/{uid} document
+            adminsCol.document(user.uid).get()
+              .addOnSuccessListener { doc ->
+                trySend(
+                  AuthState(
+                    uid = user.uid,
+                    email = user.email,
+                    isAnonymous = false,
+                    isAdmin = doc.exists(),
+                    isAuthLoading = false,
+                  )
                 )
-              )
-            }
-            .addOnFailureListener {
-              trySend(
-                AuthState(
-                  uid = user.uid,
-                  email = user.email,
-                  isAnonymous = false,
-                  isAdmin = false,
-                  isAuthLoading = false,
+              }
+              .addOnFailureListener {
+                trySend(
+                  AuthState(
+                    uid = user.uid,
+                    email = user.email,
+                    isAnonymous = false,
+                    isAdmin = false,
+                    isAuthLoading = false,
+                  )
                 )
-              )
-            }
+              }
+          }
+        }.onFailure {
+          trySend(AuthState(uid = null, isAnonymous = true, isAdmin = false, isAuthLoading = false))
         }
       }
-    auth.addAuthStateListener(listener)
-    awaitClose { auth.removeAuthStateListener(listener) }
+    val registered = runCatching { auth.addAuthStateListener(listener) }.isSuccess
+    if (!registered) {
+      trySend(AuthState(uid = null, isAnonymous = true, isAdmin = false, isAuthLoading = false))
+    }
+    awaitClose {
+      if (registered) {
+        runCatching { auth.removeAuthStateListener(listener) }
+      }
+    }
   }
 
   suspend fun signInAdmin(email: String, password: String): Result<Unit> =
@@ -261,11 +282,12 @@ class FirebaseGroupRepository {
         .orderBy("order", Query.Direction.ASCENDING)
         .addSnapshotListener { snapshot, error ->
           if (error != null) {
-            close(error)
+            trySend(DEFAULT_ADMIN_CATEGORIES)
             return@addSnapshotListener
           }
           if (snapshot != null) {
-            trySend(snapshot.documents.mapNotNull { it.toCategoryItem() })
+            val remote = snapshot.documents.mapNotNull { it.toCategoryItem() }
+            trySend(remote.ifEmpty { DEFAULT_ADMIN_CATEGORIES })
           }
         }
     awaitClose { reg.remove() }
@@ -289,6 +311,29 @@ class FirebaseGroupRepository {
     awaitClose { reg.remove() }
   }
 
+  suspend fun uploadGroupAvatar(context: Context, uri: Uri): Result<String> {
+    val compressedResult = MediaAndQrUtils.compressImageFromUri(context, uri)
+    val payload = compressedResult.getOrElse { return Result.failure(it) }
+    val uid = runCatching { ensureSignedInAnonymously().getOrNull() }.getOrNull() ?: "anon"
+    return try {
+      val downloadUrl =
+        withTimeout(8_000L) {
+          val storage = Firebase.storage.apply {
+            maxUploadRetryTimeMillis = 6_000L
+          }
+          val ref = storage.reference.child("group_avatars/$uid/${UUID.randomUUID()}.webp")
+          ref.putBytes(payload.uploadBytes).awaitResult()
+          ref.downloadUrl.awaitResult().toString()
+        }
+      Result.success(downloadUrl)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("FirebaseStorage", "Storage upload failed or timed out, using compressed inline fallback", e)
+      Result.success(payload.inlineFallbackDataUri)
+    }
+  }
+
   suspend fun submitUserGroup(
     name: String,
     shortDescription: String,
@@ -301,6 +346,9 @@ class FirebaseGroupRepository {
     country: String,
     tags: List<String>,
     memberCount: Int,
+    customIconKey: String = "",
+    aiSafetyScore: Int = 100,
+    aiSummary: String = "",
   ): Result<String> =
     try {
       val uid = ensureSignedInAnonymously().getOrThrow()
@@ -337,6 +385,11 @@ class FirebaseGroupRepository {
             "isVerified" to false,
             "isFeatured" to false,
             "createdBy" to uid,
+            "customIconKey" to customIconKey.trim(),
+            "aiSafetyScore" to aiSafetyScore.coerceIn(0, 100),
+            "aiSummary" to aiSummary.trim().take(240),
+            "ratingSum" to 0,
+            "ratingCount" to 0,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp(),
           )
@@ -353,6 +406,64 @@ class FirebaseGroupRepository {
     try {
       ensureSignedInAnonymously().getOrThrow()
       groupsCol.document(groupId).update("joinCount", FieldValue.increment(1L)).awaitResult()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Result.failure(e)
+    }
+
+  fun observeGroupReviews(groupId: String): Flow<List<GroupReview>> = callbackFlow {
+    val reg =
+      reviewsCol
+        .whereEqualTo("groupId", groupId)
+        .limit(30)
+        .addSnapshotListener { snapshot, error ->
+          if (error != null) {
+            trySend(emptyList())
+            return@addSnapshotListener
+          }
+          if (snapshot != null) {
+            val items = snapshot.documents.mapNotNull { it.toGroupReview() }
+            trySend(items)
+          }
+        }
+    awaitClose { reg.remove() }
+  }
+
+  suspend fun submitGroupReview(
+    groupId: String,
+    rating: Int,
+    feedbackChips: List<String>,
+    comment: String,
+  ): Result<Unit> =
+    try {
+      val uid = ensureSignedInAnonymously().getOrThrow()
+      val clampedRating = rating.coerceIn(1, 5)
+      val reviewId = "${groupId}_${uid}"
+      val reviewRef = reviewsCol.document(reviewId)
+      val existingSnap = reviewRef.get().awaitResult()
+      val previousRating = (existingSnap.get("rating") as? Number)?.toInt()
+
+      val payload =
+        hashMapOf<String, Any>(
+          "groupId" to groupId,
+          "reviewerUid" to uid,
+          "rating" to clampedRating,
+          "feedbackChips" to feedbackChips.take(6),
+          "comment" to comment.trim().take(400),
+          "createdAt" to FieldValue.serverTimestamp(),
+        )
+      reviewRef.set(payload).awaitResult()
+
+      val groupRef = groupsCol.document(groupId)
+      val groupSnap = groupRef.get().awaitResult()
+      val oldSum = (groupSnap.get("ratingSum") as? Number)?.toInt() ?: 0
+      val oldCount = (groupSnap.get("ratingCount") as? Number)?.toInt() ?: 0
+      val newSum = if (previousRating != null) (oldSum - previousRating + clampedRating).coerceAtLeast(0) else oldSum + clampedRating
+      val newCount = if (previousRating != null) oldCount.coerceAtLeast(1) else oldCount + 1
+      groupRef.update(mapOf("ratingSum" to newSum, "ratingCount" to newCount)).awaitResult()
+
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
@@ -732,113 +843,171 @@ class FirebaseGroupRepository {
 
     val DEFAULT_ADMIN_CATEGORIES: List<CategoryItem> =
       listOf(
-        CategoryItem("games", "ألعاب", "Games", "Jeux", "games", 1),
-        CategoryItem("apps", "تطبيقات", "Apps", "Applications", "apps", 2),
-        CategoryItem("movies", "أفلام", "Movies", "Films", "movies", 3),
-        CategoryItem("series", "مسلسلات", "Series", "Séries", "series", 4),
-        CategoryItem("anime", "أنمي", "Anime", "Anime", "anime", 5),
-        CategoryItem("tech", "تقنية", "Tech", "Tech", "tech", 6),
-        CategoryItem("programming", "برمجة", "Programming", "Programmation", "programming", 7),
-        CategoryItem("education", "تعليم", "Education", "Éducation", "education", 8),
-        CategoryItem("jobs", "وظائف", "Jobs", "Emplois", "jobs", 9),
-        CategoryItem("sports", "رياضة", "Sports", "Sport", "sports", 10),
-        CategoryItem("news", "أخبار", "News", "Actualités", "news", 11),
-        CategoryItem("business", "أعمال", "Business", "Business", "business", 12),
-        CategoryItem("shopping", "تسوق", "Shopping", "Shopping", "shopping", 13),
-        CategoryItem("cars", "سيارات", "Cars", "Voitures", "cars", 14),
-        CategoryItem("travel", "سفر", "Travel", "Voyage", "travel", 15),
-        CategoryItem("cooking", "طبخ", "Cooking", "Cuisine", "cooking", 16),
-        CategoryItem("health", "صحة", "Health", "Santé", "health", 17),
-        CategoryItem("design", "تصميم", "Design", "Design", "design", 18),
-        CategoryItem("religion", "دين", "Religion", "Religion", "religion", 19),
-        CategoryItem("general", "عام", "General", "Général", "general", 20),
-        CategoryItem("entertainment", "ترفيه", "Entertainment", "Divertissement", "entertainment", 21),
+        CategoryItem("tech", "التقنية والذكاء الاصطناعي", "Technology & AI", "Technologie & IA", "tech", 1),
+        CategoryItem("programming", "البرمجة والتطوير", "Programming & Dev", "Programmation & Dev", "programming", 2),
+        CategoryItem("games", "الألعاب والرياضات الإلكترونية", "Gaming & Esports", "Jeux & Esports", "games", 3),
+        CategoryItem("education", "التعليم والدورات", "Education & Courses", "Éducation & Cours", "education", 4),
+        CategoryItem("jobs", "الوظائف والعمل الحر", "Jobs & Freelancing", "Emplois & Freelance", "jobs", 5),
+        CategoryItem("crypto", "التداول والعملات الرقمية", "Crypto & Finance", "Crypto & Finance", "crypto", 6),
+        CategoryItem("ecommerce", "التجارة الإلكترونية", "E-Commerce & Dropshipping", "E-Commerce", "ecommerce", 7),
+        CategoryItem("news", "الأخبار العاجلة", "News & Breaking", "Actualités", "news", 8),
+        CategoryItem("sports", "الرياضة وكرة القدم", "Sports & Football", "Sport & Football", "sports", 9),
+        CategoryItem("anime_movies", "الأنمي والأفلام والمسلسلات", "Anime, Movies & Series", "Anime, Films & Séries", "anime_movies", 10),
+        CategoryItem("design", "التصميم والتصوير", "Design, Photo & Art", "Design & Photo", "design", 11),
+        CategoryItem("books", "الكتب والروايات", "Books & Novels", "Livres & Romans", "books", 12),
+        CategoryItem("health", "الصحة واللياقة", "Health & Fitness", "Santé & Fitness", "health", 13),
+        CategoryItem("cooking", "الطبخ والوصفات", "Cooking & Recipes", "Cuisine & Recettes", "cooking", 14),
+        CategoryItem("travel", "السفر والسياحة", "Travel & Tourism", "Voyage & Tourisme", "travel", 15),
+        CategoryItem("cars", "السيارات والمحركات", "Cars & Motors", "Voitures & Moteurs", "cars", 16),
+        CategoryItem("realestate", "العقارات", "Real Estate", "Immobilier", "realestate", 17),
+        CategoryItem("religion", "الإسلاميات والقرآن", "Islam & Quran", "Islam & Coran", "religion", 18),
+        CategoryItem("stickers", "ملصقات وميمز", "Stickers & Memes", "Stickers & Mèmes", "stickers", 19),
+        CategoryItem("marketing", "التسويق الرقمي", "Digital Marketing & SEO", "Marketing Digital", "marketing", 20),
+        CategoryItem("languages", "تعلم اللغات", "Language Learning", "Langues", "languages", 21),
+        CategoryItem("startups", "ريادة الأعمال", "Startups & Business", "Startups & Business", "startups", 22),
+        CategoryItem("science", "العلوم والفضاء", "Science & Space", "Sciences & Espace", "science", 23),
+        CategoryItem("apps", "التطبيقات والروابط", "Apps & Tools", "Applications & Outils", "apps", 24),
+        CategoryItem("entertainment", "الترفيه والموسيقى", "Entertainment & Music", "Divertissement", "entertainment", 25),
+        CategoryItem("general", "مجتمعات عامة", "General Communities", "Communautés Générales", "general", 26),
       )
   }
 }
 
-private fun DocumentSnapshot.toGroupItem(): GroupItem? {
-  val name = getString("name") ?: return null
-  val ts = getTimestamp("createdAt")
-  val millis = ts?.toDate()?.time ?: System.currentTimeMillis()
-  val formattedDate =
-    SimpleDateFormat("yyyy-MM-dd", Locale.US).format(ts?.toDate() ?: Date(millis))
-  val isRecent = (System.currentTimeMillis() - millis) < 7L * 24 * 60 * 60 * 1000
-  val rawTags = (get("tags") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+private fun DocumentSnapshot.safeString(field: String): String? =
+  when (val value = get(field)) {
+    is String -> value
+    is Number -> value.toString()
+    else -> null
+  }
 
-  return GroupItem(
-    id = id,
-    name = name,
-    shortDescription = getString("shortDescription") ?: "",
-    fullDescription = getString("fullDescription") ?: getString("shortDescription") ?: "",
-    memberCount = (get("memberCount") as? Number)?.toInt() ?: 0,
-    joinCount = (get("joinCount") as? Number)?.toInt() ?: 0,
-    platform = GroupPlatform.fromId(getString("platform")),
-    categoryId = getString("categoryId") ?: "general",
-    inviteUrl = getString("inviteUrl") ?: "",
-    inviteUrlNormalized = getString("inviteUrlNormalized") ?: "",
-    imageUrl = getString("imageUrl")?.takeIf { it.isNotBlank() },
-    status = GroupStatus.fromId(getString("status")),
-    isVisible = getBoolean("isVisible") ?: true,
-    isVerified = getBoolean("isVerified") ?: false,
-    isFeatured = getBoolean("isFeatured") ?: false,
-    isNew = isRecent,
-    createdAtMillis = millis,
-    createdAtLabel = formattedDate,
-    groupLanguage = getString("language") ?: "ar",
-    country = getString("country") ?: "INTL",
-    tags = rawTags,
-    createdBy = getString("createdBy") ?: "",
-  )
-}
+private fun DocumentSnapshot.safeBoolean(field: String, default: Boolean): Boolean =
+  when (val value = get(field)) {
+    is Boolean -> value
+    is Number -> value.toInt() != 0
+    is String -> value.equals("true", ignoreCase = true)
+    else -> default
+  }
 
-private fun DocumentSnapshot.toCategoryItem(): CategoryItem? {
-  val nameEn = getString("nameEn") ?: return null
-  return CategoryItem(
-    id = id,
-    nameAr = getString("nameAr") ?: nameEn,
-    nameEn = nameEn,
-    nameFr = getString("nameFr") ?: nameEn,
-    iconKey = getString("iconKey") ?: "general",
-    order = (get("order") as? Number)?.toInt() ?: 0,
-    isVisible = getBoolean("isVisible") ?: true,
-  )
-}
+private fun DocumentSnapshot.safeInt(field: String, default: Int = 0): Int =
+  when (val value = get(field)) {
+    is Number -> value.toInt()
+    is String -> value.toIntOrNull() ?: default
+    else -> default
+  }
 
-private fun DocumentSnapshot.toAnnouncementItem(readIds: Set<String>): AnnouncementItem? {
-  val title = getString("title") ?: return null
-  val ts: Timestamp? = getTimestamp("createdAt")
-  val millis = ts?.toDate()?.time ?: System.currentTimeMillis()
-  val formattedDate =
-    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(ts?.toDate() ?: Date(millis))
-  return AnnouncementItem(
-    id = id,
-    title = title,
-    body = getString("body") ?: "",
-    targetGroupId = getString("targetGroupId")?.takeIf { it.isNotBlank() },
-    isVisible = getBoolean("isVisible") ?: true,
-    createdAtMillis = millis,
-    timeLabel = formattedDate,
-    isUnread = id !in readIds,
-  )
-}
+private fun DocumentSnapshot.safeTimestampMillis(field: String): Long =
+  when (val value = get(field)) {
+    is Timestamp -> value.toDate().time
+    is Date -> value.time
+    is Number -> value.toLong()
+    else -> System.currentTimeMillis()
+  }
 
-private fun DocumentSnapshot.toGroupReport(): GroupReport? {
-  val groupId = getString("groupId") ?: return null
-  val ts = getTimestamp("createdAt")
-  val formattedDate =
-    SimpleDateFormat("yyyy-MM-dd", Locale.US).format(ts?.toDate() ?: Date())
-  return GroupReport(
-    id = id,
-    groupId = groupId,
-    groupName = getString("groupName") ?: groupId,
-    reporterUid = getString("reporterUid") ?: "",
-    reason = ReportReason.fromId(getString("reason")),
-    note = getString("note") ?: "",
-    status = getString("status") ?: "open",
-    createdAtLabel = formattedDate,
-  )
-}
+private fun DocumentSnapshot.toGroupItem(): GroupItem? =
+  runCatching {
+    val name = safeString("name")?.takeIf { it.isNotBlank() } ?: return@runCatching null
+    val millis = safeTimestampMillis("createdAt")
+    val formattedDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+    val isRecent = (System.currentTimeMillis() - millis) < 7L * 24 * 60 * 60 * 1000
+    val rawTags = (get("tags") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+
+    GroupItem(
+      id = id,
+      name = name,
+      shortDescription = safeString("shortDescription") ?: "",
+      fullDescription = safeString("fullDescription") ?: safeString("shortDescription") ?: "",
+      memberCount = safeInt("memberCount", 0),
+      joinCount = safeInt("joinCount", 0),
+      platform = GroupPlatform.fromId(safeString("platform")),
+      categoryId = safeString("categoryId") ?: "general",
+      inviteUrl = safeString("inviteUrl") ?: "",
+      inviteUrlNormalized = safeString("inviteUrlNormalized") ?: "",
+      imageUrl = safeString("imageUrl")?.takeIf { it.isNotBlank() },
+      status = GroupStatus.fromId(safeString("status")),
+      isVisible = safeBoolean("isVisible", true),
+      isVerified = safeBoolean("isVerified", false),
+      isFeatured = safeBoolean("isFeatured", false),
+      isNew = isRecent,
+      createdAtMillis = millis,
+      createdAtLabel = formattedDate,
+      groupLanguage = safeString("language") ?: "ar",
+      country = safeString("country") ?: "INTL",
+      tags = rawTags,
+      createdBy = safeString("createdBy") ?: "",
+      customIconKey = safeString("customIconKey") ?: "",
+      aiSafetyScore = safeInt("aiSafetyScore", 100),
+      aiSummary = safeString("aiSummary") ?: "",
+      ratingSum = safeInt("ratingSum", 0),
+      ratingCount = safeInt("ratingCount", 0),
+    )
+  }.getOrNull()
+
+private fun DocumentSnapshot.toGroupReview(): GroupReview? =
+  runCatching {
+    val groupId = safeString("groupId")?.takeIf { it.isNotBlank() } ?: return@runCatching null
+    val rating = safeInt("rating", -1)
+    if (rating <= 0) return@runCatching null
+    val millis = safeTimestampMillis("createdAt")
+    val formattedDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+    val chips = (get("feedbackChips") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+    GroupReview(
+      id = id,
+      groupId = groupId,
+      reviewerUid = safeString("reviewerUid") ?: "",
+      rating = rating.coerceIn(1, 5),
+      feedbackChips = chips,
+      comment = safeString("comment") ?: "",
+      createdAtLabel = formattedDate,
+    )
+  }.getOrNull()
+
+private fun DocumentSnapshot.toCategoryItem(): CategoryItem? =
+  runCatching {
+    val nameEn = safeString("nameEn") ?: safeString("nameAr") ?: return@runCatching null
+    CategoryItem(
+      id = id,
+      nameAr = safeString("nameAr") ?: nameEn,
+      nameEn = nameEn,
+      nameFr = safeString("nameFr") ?: nameEn,
+      iconKey = safeString("iconKey") ?: "general",
+      order = safeInt("order", 0),
+      isVisible = safeBoolean("isVisible", true),
+    )
+  }.getOrNull()
+
+private fun DocumentSnapshot.toAnnouncementItem(readIds: Set<String>): AnnouncementItem? =
+  runCatching {
+    val title = safeString("title")?.takeIf { it.isNotBlank() } ?: return@runCatching null
+    val millis = safeTimestampMillis("createdAt")
+    val formattedDate = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(millis))
+    AnnouncementItem(
+      id = id,
+      title = title,
+      body = safeString("body") ?: "",
+      targetGroupId = safeString("targetGroupId")?.takeIf { it.isNotBlank() },
+      isVisible = safeBoolean("isVisible", true),
+      createdAtMillis = millis,
+      timeLabel = formattedDate,
+      isUnread = id !in readIds,
+    )
+  }.getOrNull()
+
+private fun DocumentSnapshot.toGroupReport(): GroupReport? =
+  runCatching {
+    val groupId = safeString("groupId")?.takeIf { it.isNotBlank() } ?: return@runCatching null
+    val millis = safeTimestampMillis("createdAt")
+    val formattedDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+    GroupReport(
+      id = id,
+      groupId = groupId,
+      groupName = safeString("groupName") ?: groupId,
+      reporterUid = safeString("reporterUid") ?: "",
+      reason = ReportReason.fromId(safeString("reason")),
+      note = safeString("note") ?: "",
+      status = safeString("status") ?: "open",
+      createdAtLabel = formattedDate,
+    )
+  }.getOrNull()
 
 suspend fun <T> Task<T>.awaitResult(): T =
   suspendCancellableCoroutine { cont ->

@@ -4,8 +4,10 @@ import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.GroupHubAiEngine
 import com.example.data.GroupRepository
 import com.example.data.local.AppDatabase
 import com.example.data.preferences.UserPreferencesRepository
@@ -13,6 +15,9 @@ import com.example.data.remote.FirebaseGroupRepository
 import com.example.data.remote.PagedGroupsSnapshot
 import com.example.i18n.AppLanguage
 import com.example.model.AdminDashboardStats
+import com.example.model.AiAutofillResult
+import com.example.model.AiDiscoveryMatch
+import com.example.model.AiSafetyResult
 import com.example.model.AnnouncementItem
 import com.example.model.AsyncState
 import com.example.model.AuthState
@@ -20,6 +25,7 @@ import com.example.model.CategoryItem
 import com.example.model.GroupItem
 import com.example.model.GroupPlatform
 import com.example.model.GroupReport
+import com.example.model.GroupReview
 import com.example.model.GroupStatus
 import com.example.model.NotificationMode
 import com.example.model.NotificationTone
@@ -42,6 +48,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class GroupHubViewModel(application: Application) : AndroidViewModel(application) {
@@ -49,6 +57,7 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
   private val localRepository = GroupRepository(database.groupDao())
   private val prefsRepository = UserPreferencesRepository(application)
   private val firebaseRepository = FirebaseGroupRepository()
+  private val aiEngine = GroupHubAiEngine()
 
   private val _searchQuery = MutableStateFlow("")
   val searchQuery: StateFlow<String> = _searchQuery
@@ -59,6 +68,9 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
 
   private val _selectedCategoryId = MutableStateFlow<String?>(null)
   val selectedCategoryId: StateFlow<String?> = _selectedCategoryId
+
+  private val _selectedTagFilter = MutableStateFlow<String?>(null)
+  val selectedTagFilter: StateFlow<String?> = _selectedTagFilter
 
   private val _selectedLanguageFilter = MutableStateFlow("ALL")
   val selectedLanguageFilter: StateFlow<String> = _selectedLanguageFilter
@@ -111,18 +123,14 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
     )
 
   private val publicGroupsPagedState: StateFlow<AsyncState<PagedGroupsSnapshot>> =
-    combine(authState, _sortOption, _pageLimit, _retryTrigger) { auth, sort, limit, _ ->
-      Triple(auth.uid, sort, limit)
+    combine(_sortOption, _pageLimit, _retryTrigger) { sort, limit, _ ->
+      sort to limit
     }
-      .flatMapLatest { (uid, sort, limit) ->
-        if (uid == null) {
-          flowOf(AsyncState.Loading)
-        } else {
-          firebaseRepository
-            .observePublicGroups(sort, limit)
-            .map<PagedGroupsSnapshot, AsyncState<PagedGroupsSnapshot>> { AsyncState.Success(it) }
-            .catch { err -> emit(AsyncState.Error(err.localizedMessage ?: "Firestore error")) }
-        }
+      .flatMapLatest { (sort, limit) ->
+        firebaseRepository
+          .observePublicGroups(sort, limit)
+          .map<PagedGroupsSnapshot, AsyncState<PagedGroupsSnapshot>> { AsyncState.Success(it) }
+          .catch { err -> emit(AsyncState.Error(err.localizedMessage ?: "Firestore error")) }
       }
       .stateIn(
         scope = viewModelScope,
@@ -152,16 +160,12 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
       )
 
   val categoriesState: StateFlow<AsyncState<List<CategoryItem>>> =
-    combine(authState, _retryTrigger) { auth, _ -> auth.uid }
-      .flatMapLatest { uid ->
-        if (uid == null) {
-          flowOf(AsyncState.Loading)
-        } else {
-          firebaseRepository
-            .observePublicCategories()
-            .map<List<CategoryItem>, AsyncState<List<CategoryItem>>> { AsyncState.Success(it) }
-            .catch { err -> emit(AsyncState.Error(err.localizedMessage ?: "Categories error")) }
-        }
+    _retryTrigger
+      .flatMapLatest {
+        firebaseRepository
+          .observePublicCategories()
+          .map<List<CategoryItem>, AsyncState<List<CategoryItem>>> { AsyncState.Success(it) }
+          .catch { err -> emit(AsyncState.Error(err.localizedMessage ?: "Categories error")) }
       }
       .stateIn(
         scope = viewModelScope,
@@ -179,16 +183,12 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
       )
 
   val featuredGroups: StateFlow<List<GroupItem>> =
-    combine(authState, favoriteIds, _retryTrigger) { auth, favIds, _ -> auth.uid to favIds }
-      .flatMapLatest { (uid, favIds) ->
-        if (uid == null) {
-          flowOf(emptyList())
-        } else {
-          firebaseRepository
-            .observeFeaturedGroups()
-            .map { list -> list.map { it.copy(isFavorite = it.id in favIds) } }
-            .catch { emit(emptyList()) }
-        }
+    combine(favoriteIds, _retryTrigger) { favIds, _ -> favIds }
+      .flatMapLatest { favIds ->
+        firebaseRepository
+          .observeFeaturedGroups()
+          .map { list -> list.map { it.copy(isFavorite = it.id in favIds) } }
+          .catch { emit(emptyList()) }
       }
       .stateIn(
         scope = viewModelScope,
@@ -197,22 +197,53 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
       )
 
   val trendingGroups: StateFlow<List<GroupItem>> =
-    combine(authState, favoriteIds, _retryTrigger) { auth, favIds, _ -> auth.uid to favIds }
-      .flatMapLatest { (uid, favIds) ->
-        if (uid == null) {
-          flowOf(emptyList())
-        } else {
-          firebaseRepository
-            .observeTrendingGroups()
-            .map { list -> list.map { it.copy(isFavorite = it.id in favIds) } }
-            .catch { emit(emptyList()) }
-        }
+    combine(favoriteIds, _retryTrigger) { favIds, _ -> favIds }
+      .flatMapLatest { favIds ->
+        firebaseRepository
+          .observeTrendingGroups()
+          .map { list -> list.map { it.copy(isFavorite = it.id in favIds) } }
+          .catch { emit(emptyList()) }
       }
       .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList(),
       )
+
+  val availableTags: StateFlow<List<String>> =
+    publicGroupsPagedState
+      .map { state ->
+        val groups = (state as? AsyncState.Success)?.data?.groups ?: return@map emptyList()
+        groups
+          .flatMap { it.tags }
+          .map { it.trim() }
+          .filter { it.isNotEmpty() }
+          .groupingBy { it }
+          .eachCount()
+          .entries
+          .sortedByDescending { it.value }
+          .take(14)
+          .map { it.key }
+      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val categoryGroupCounts: StateFlow<Map<String, Int>> =
+    publicGroupsPagedState
+      .map { state ->
+        val groups = (state as? AsyncState.Success)?.data?.groups ?: return@map emptyMap()
+        groups.groupingBy { it.categoryId }.eachCount()
+      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+  val weeklyTrendingGroups: StateFlow<List<GroupItem>> =
+    combine(trendingGroups, publicGroupsPagedState, favoriteIds) { trending, paged, favIds ->
+      val publicList = (paged as? AsyncState.Success)?.data?.groups.orEmpty()
+      val merged = (trending + publicList).distinctBy { it.id }
+      merged
+        .sortedWith(compareByDescending<GroupItem> { it.joinCount }.thenByDescending { it.memberCount })
+        .take(10)
+        .map { it.copy(isFavorite = it.id in favIds) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val filteredGroupsState: StateFlow<AsyncState<List<GroupItem>>> =
     combine(
@@ -224,9 +255,11 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
     ) { pagedState, favIds, query, platform, catId ->
       Triple(pagedState, favIds, Triple(query, platform, catId))
     }
-      .combine(combine(_selectedLanguageFilter, _selectedCountryFilter) { l, c -> l to c }) {
-        (pagedState, favIds, filters),
-        (langFilter, countryFilter) ->
+      .combine(
+        combine(_selectedLanguageFilter, _selectedCountryFilter, _selectedTagFilter) { l, c, t ->
+          Triple(l, c, t)
+        }
+      ) { (pagedState, favIds, filters), (langFilter, countryFilter, tagFilter) ->
         when (pagedState) {
           is AsyncState.Loading -> AsyncState.Loading
           is AsyncState.Error -> AsyncState.Error(pagedState.message)
@@ -246,12 +279,13 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
                   val matchCat = catId == null || group.categoryId == catId
                   val matchLang = langFilter == "ALL" || group.groupLanguage.equals(langFilter, ignoreCase = true)
                   val matchCountry = countryFilter == "ALL" || group.country.equals(countryFilter, ignoreCase = true)
+                  val matchTag = tagFilter == null || group.tags.any { it.equals(tagFilter, ignoreCase = true) }
                   val matchQuery =
                     q.isEmpty() ||
                       group.name.lowercase().contains(q) ||
                       group.shortDescription.lowercase().contains(q) ||
                       group.tags.any { it.lowercase().contains(q) }
-                  matchPlatform && matchCat && matchLang && matchCountry && matchQuery
+                  matchPlatform && matchCat && matchLang && matchCountry && matchTag && matchQuery
                 }
             AsyncState.Success(items)
           }
@@ -264,18 +298,14 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
       )
 
   val announcementsState: StateFlow<AsyncState<List<AnnouncementItem>>> =
-    combine(authState, preferences, _retryTrigger) { auth, prefs, _ ->
-      auth.uid to prefs.readAnnouncementIds
+    combine(preferences, _retryTrigger) { prefs, _ ->
+      prefs.readAnnouncementIds
     }
-      .flatMapLatest { (uid, readIds) ->
-        if (uid == null) {
-          flowOf(AsyncState.Loading)
-        } else {
-          firebaseRepository
-            .observePublicAnnouncements(readIds)
-            .map<List<AnnouncementItem>, AsyncState<List<AnnouncementItem>>> { AsyncState.Success(it) }
-            .catch { err -> emit(AsyncState.Error(err.localizedMessage ?: "Announcements error")) }
-        }
+      .flatMapLatest { readIds ->
+        firebaseRepository
+          .observePublicAnnouncements(readIds)
+          .map<List<AnnouncementItem>, AsyncState<List<AnnouncementItem>>> { AsyncState.Success(it) }
+          .catch { err -> emit(AsyncState.Error(err.localizedMessage ?: "Announcements error")) }
       }
       .stateIn(
         scope = viewModelScope,
@@ -403,6 +433,10 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
     _selectedCategoryId.value = categoryId
   }
 
+  fun onTagFilterSelected(tag: String?) {
+    _selectedTagFilter.value = if (_selectedTagFilter.value == tag) null else tag
+  }
+
   fun onLanguageFilterSelected(lang: String) {
     _selectedLanguageFilter.value = lang
   }
@@ -418,6 +452,7 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
   fun resetAllFilters() {
     _platformFilter.value = PlatformFilter.ALL
     _selectedCategoryId.value = null
+    _selectedTagFilter.value = null
     _selectedLanguageFilter.value = "ALL"
     _selectedCountryFilter.value = "ALL"
     _sortOption.value = SortOption.NEWEST
@@ -476,6 +511,118 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch { prefsRepository.setHideModeratorBadge(enabled) }
   }
 
+  suspend fun uploadGroupAvatar(uri: Uri): Result<String> =
+    firebaseRepository.uploadGroupAvatar(getApplication(), uri)
+
+  suspend fun aiAutoFillGroup(name: String, inviteUrl: String): AiAutofillResult =
+    aiEngine.smartAutoFill(
+      name = name,
+      inviteUrl = inviteUrl,
+      categories = publicCategories.value.ifEmpty { FirebaseGroupRepository.DEFAULT_ADMIN_CATEGORIES },
+      appLanguage = preferences.value.language,
+    )
+
+  suspend fun askAiAssistant(query: String): List<AiDiscoveryMatch> {
+    val allGroups = (publicGroupsPagedState.value as? AsyncState.Success)?.data?.groups.orEmpty()
+    val pool = (allGroups + featuredGroups.value + trendingGroups.value).distinctBy { it.id }
+    return aiEngine.discoverGroups(
+      query = query,
+      groups = pool,
+      categories = publicCategories.value,
+      appLanguage = preferences.value.language,
+    )
+  }
+
+  suspend fun analyzeSafety(
+    name: String,
+    shortDesc: String,
+    fullDesc: String,
+    inviteUrl: String,
+  ): AiSafetyResult =
+    aiEngine.analyzeSafety(
+      name = name,
+      shortDescription = shortDesc,
+      fullDescription = fullDesc,
+      inviteUrl = inviteUrl,
+      appLanguage = preferences.value.language,
+    )
+
+  suspend fun summarizeOrTranslateGroup(text: String, targetLanguage: AppLanguage?): String =
+    aiEngine.summarizeOrTranslate(
+      text = text,
+      targetLanguage = targetLanguage,
+      uiLanguage = preferences.value.language,
+    )
+
+  fun pickRandomGroup(): GroupItem? {
+    val filtered = (filteredGroupsState.value as? AsyncState.Success)?.data.orEmpty()
+    val pool =
+      filtered.ifEmpty {
+        (publicGroupsPagedState.value as? AsyncState.Success)?.data?.groups.orEmpty()
+      }.ifEmpty { featuredGroups.value }
+    return if (pool.isEmpty()) null else pool.random()
+  }
+
+  fun findGroupByInviteUrl(rawUrl: String): GroupItem? {
+    val normalized = FirebaseGroupRepository.normalizeInviteUrl(rawUrl).lowercase()
+    val pool =
+      ((publicGroupsPagedState.value as? AsyncState.Success)?.data?.groups.orEmpty() +
+        featuredGroups.value +
+        trendingGroups.value).distinctBy { it.id }
+    return pool.firstOrNull {
+      it.inviteUrlNormalized.equals(normalized, ignoreCase = true) ||
+        FirebaseGroupRepository.normalizeInviteUrl(it.inviteUrl).equals(normalized, ignoreCase = true)
+    }
+  }
+
+  fun observeGroupReviews(groupId: String): Flow<List<GroupReview>> =
+    firebaseRepository.observeGroupReviews(groupId).catch { emit(emptyList()) }
+
+  suspend fun submitGroupReview(
+    groupId: String,
+    rating: Int,
+    chips: List<String>,
+    comment: String,
+  ): Result<Unit> =
+    firebaseRepository
+      .submitGroupReview(groupId, rating, chips, comment)
+      .onSuccess { prefsRepository.incrementReviewsCount() }
+
+  fun addFavoriteFolder(folderName: String) {
+    viewModelScope.launch { prefsRepository.addFavoriteFolder(folderName) }
+  }
+
+  fun deleteFavoriteFolder(folderName: String) {
+    viewModelScope.launch {
+      prefsRepository.removeFavoriteFolder(folderName)
+      localRepository.resetFolder(folderName)
+    }
+  }
+
+  fun assignFavoriteFolder(groupId: String, folderName: String) {
+    viewModelScope.launch { localRepository.assignFavoriteFolder(groupId, folderName) }
+  }
+
+  fun exportFavoritesText(): String {
+    val arr = JSONArray()
+    favoriteGroups.value.forEach { g ->
+      arr.put(
+        JSONObject().apply {
+          put("name", g.name)
+          put("platform", g.platform.id)
+          put("category", g.categoryId)
+          put("folder", g.folderName)
+          put("inviteUrl", g.inviteUrl)
+        }
+      )
+    }
+    return JSONObject().apply {
+      put("app", "GroupHub")
+      put("count", favoriteGroups.value.size)
+      put("lists", arr)
+    }.toString(2)
+  }
+
   suspend fun submitUserGroup(
     name: String,
     shortDescription: String,
@@ -488,20 +635,35 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
     country: String,
     tags: List<String>,
     memberCount: Int,
-  ): Result<String> =
-    firebaseRepository.submitUserGroup(
-      name = name,
-      shortDescription = shortDescription,
-      fullDescription = fullDescription,
-      platform = platform,
-      categoryId = categoryId,
-      inviteUrl = inviteUrl,
-      imageUrl = imageUrl,
-      groupLanguage = groupLanguage,
-      country = country,
-      tags = tags,
-      memberCount = memberCount,
-    )
+    customIconKey: String = "",
+  ): Result<String> {
+    val safety =
+      aiEngine.analyzeSafety(
+        name = name,
+        shortDescription = shortDescription,
+        fullDescription = fullDescription,
+        inviteUrl = inviteUrl,
+        appLanguage = preferences.value.language,
+      )
+    return firebaseRepository
+      .submitUserGroup(
+        name = name,
+        shortDescription = shortDescription,
+        fullDescription = fullDescription,
+        platform = platform,
+        categoryId = categoryId,
+        inviteUrl = inviteUrl,
+        imageUrl = imageUrl,
+        groupLanguage = groupLanguage,
+        country = country,
+        tags = tags,
+        memberCount = memberCount,
+        customIconKey = customIconKey,
+        aiSafetyScore = safety.safetyScore,
+        aiSummary = safety.summary,
+      )
+      .onSuccess { prefsRepository.incrementSubmissionsCount() }
+  }
 
   suspend fun submitReport(
     groupId: String,
@@ -509,7 +671,9 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
     reason: ReportReason,
     note: String,
   ): Result<Unit> =
-    firebaseRepository.submitReport(groupId, groupName, reason, note)
+    firebaseRepository
+      .submitReport(groupId, groupName, reason, note)
+      .onSuccess { prefsRepository.incrementReportsCount() }
 
   // ---- ADMIN AUTH & ACTIONS ----
 
@@ -643,13 +807,14 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch { firebaseRepository.adminDeleteAnnouncement(id) }
   }
 
-  private fun isNetworkConnected(): Boolean {
-    val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-      ?: return true
-    val network = cm.activeNetwork ?: return false
-    val caps = cm.getNetworkCapabilities(network) ?: return false
-    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-  }
+  private fun isNetworkConnected(): Boolean =
+    runCatching {
+      val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        ?: return true
+      val network = cm.activeNetwork ?: return false
+      val caps = cm.getNetworkCapabilities(network) ?: return false
+      caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }.getOrDefault(true)
 
   companion object {
     fun isValidInviteUrl(url: String): Boolean = FirebaseGroupRepository.isValidInviteUrl(url)
