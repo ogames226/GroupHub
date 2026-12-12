@@ -19,7 +19,7 @@ service cloud.firestore {
         && url.matches('^https://(chat\\.whatsapp\\.com|whatsapp\\.com/channel|t\\.me)/[A-Za-z0-9_+/?=&.%-]+$');
     }
 
-    function isValidUserGroupSubmission(data) {
+    function isValidPostFields(data) {
       return data.name is string
         && data.name.size() >= 2
         && data.name.size() <= 100
@@ -27,28 +27,62 @@ service cloud.firestore {
         && data.shortDescription.size() <= 240
         && data.fullDescription is string
         && data.fullDescription.size() <= 2000
+        && (!('type' in data) || data.type in ['group', 'channel'])
         && data.platform in ['whatsapp', 'telegram']
         && data.categoryId is string
         && data.categoryId.size() > 0
         && isValidInviteUrl(data.inviteUrl)
+        && data.memberCount is int
+        && data.memberCount >= 0
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 3))
+        && (!('coverData' in data) || (data.coverData is string && data.coverData.size() <= 85000))
+        && (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.matches('^https://.+')))
+        && (!('customIconKey' in data) || data.customIconKey is string)
+        && (!('rejectionReason' in data) || data.rejectionReason is string);
+    }
+
+    function isValidUserGroupSubmission(data) {
+      return isValidPostFields(data)
+        && data.type in ['group', 'channel']
         && data.status == 'pending'
         && data.isVerified == false
         && data.isFeatured == false
         && data.isVisible == true
         && data.joinCount == 0
-        && data.memberCount is int
-        && data.memberCount >= 0
         && data.createdBy == request.auth.uid;
+    }
+
+    function isValidOwnerGroupUpdate() {
+      let allowedKeys = [
+        'name', 'shortDescription', 'fullDescription', 'type', 'platform',
+        'categoryId', 'inviteUrl', 'inviteUrlNormalized', 'imageUrl',
+        'coverData', 'coverUrl', 'language', 'country', 'tags', 'memberCount',
+        'status', 'customIconKey', 'updatedAt', 'rejectionReason'
+      ];
+      let linkUnchanged = request.resource.data.inviteUrl == resource.data.inviteUrl;
+      let validTransition =
+        (resource.data.status == 'approved' && linkUnchanged && request.resource.data.status == 'approved')
+        || (request.resource.data.status == 'pending');
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowedKeys)
+        && isValidPostFields(request.resource.data)
+        && request.resource.data.type in ['group', 'channel']
+        && validTransition;
     }
 
     match /groups/{groupId} {
       allow read: if (resource.data.status == 'approved' && resource.data.isVisible == true)
-        || isAdmin();
+        || isAdmin()
+        || (isSignedIn() && resource.data.createdBy == request.auth.uid);
 
       allow create: if isAdmin()
         || (isSignedIn() && isValidUserGroupSubmission(request.resource.data));
 
       allow update: if isAdmin()
+        || (
+          isSignedIn()
+          && resource.data.createdBy == request.auth.uid
+          && isValidOwnerGroupUpdate()
+        )
         || (
           isSignedIn()
           && resource.data.status == 'approved'
@@ -69,7 +103,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.createdBy == request.auth.uid);
     }
 
     match /group_reviews/{reviewId} {
@@ -84,13 +118,38 @@ service cloud.firestore {
         && request.resource.data.rating <= 5
         && request.resource.data.feedbackChips is list
         && request.resource.data.comment is string
-        && request.resource.data.comment.size() <= 400;
+        && request.resource.data.comment.size() <= 300;
       allow delete: if isAdmin() || (isSignedIn() && resource.data.reviewerUid == request.auth.uid);
+    }
+
+    match /review_reports/{reportId} {
+      allow read, update, delete: if isAdmin();
+      allow create: if isSignedIn()
+        && reportId == (request.resource.data.reviewId + '_' + request.auth.uid)
+        && request.resource.data.reporterUid == request.auth.uid;
     }
 
     match /categories/{categoryId} {
       allow read: if resource.data.isVisible == true || isAdmin();
       allow create, update, delete: if isAdmin();
+    }
+
+    match /category_suggestions/{suggestionId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.suggestedBy == request.auth.uid);
+      allow create: if isSignedIn()
+        && request.resource.data.suggestedBy == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.nameAr is string
+        && request.resource.data.nameAr.size() >= 1
+        && request.resource.data.nameAr.size() <= 60
+        && request.resource.data.nameEn is string
+        && request.resource.data.nameEn.size() >= 1
+        && request.resource.data.nameEn.size() <= 60
+        && (!('nameFr' in request.resource.data) || (request.resource.data.nameFr is string && request.resource.data.nameFr.size() <= 60))
+        && (!('parentId' in request.resource.data) || request.resource.data.parentId is string)
+        && (!('iconKey' in request.resource.data) || request.resource.data.iconKey is string)
+        && (!('colorHex' in request.resource.data) || request.resource.data.colorHex is string);
+      allow update, delete: if isAdmin();
     }
 
     match /announcements/{announcementId} {
@@ -111,6 +170,7 @@ service cloud.firestore {
           'scam',
           'inappropriate_content',
           'wrong_category',
+          'wrong_type',
           'other'
         ]
         && (!('note' in request.resource.data) || (request.resource.data.note is string && request.resource.data.note.size() <= 500))

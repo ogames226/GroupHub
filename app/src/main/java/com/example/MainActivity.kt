@@ -35,6 +35,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.i18n.stringsFor
+import com.example.model.GroupStatus
 import com.example.model.PlatformFilter
 import com.example.ui.GroupHubViewModel
 import com.example.ui.components.BottomNavTab
@@ -46,6 +47,7 @@ import com.example.ui.navigation.CategoriesRoute
 import com.example.ui.navigation.FavoritesRoute
 import com.example.ui.navigation.GroupDetailsRoute
 import com.example.ui.navigation.HomeRoute
+import com.example.ui.navigation.MyGroupsRoute
 import com.example.ui.navigation.NotificationsRoute
 import com.example.ui.navigation.PublishGroupRoute
 import com.example.ui.navigation.SettingsRoute
@@ -55,6 +57,7 @@ import com.example.ui.screens.CategoriesScreen
 import com.example.ui.screens.FavoritesScreen
 import com.example.ui.screens.GroupDetailsScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.MyGroupsScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.PublishGroupScreen
 import com.example.ui.screens.SettingsScreen
@@ -110,7 +113,12 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
   val categoriesState by viewModel.categoriesState.collectAsStateWithLifecycle()
   val publicCategories by viewModel.publicCategories.collectAsStateWithLifecycle()
   val favoriteGroups by viewModel.favoriteGroups.collectAsStateWithLifecycle()
+  val remindLaterIds by viewModel.remindLaterIds.collectAsStateWithLifecycle()
+  val remindLaterGroups by viewModel.remindLaterGroups.collectAsStateWithLifecycle()
+  val aiRemainingUses by viewModel.aiRemainingUses.collectAsStateWithLifecycle()
+  val myGroups by viewModel.myGroups.collectAsStateWithLifecycle()
   val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+  val postTypeFilter by viewModel.postTypeFilter.collectAsStateWithLifecycle()
   val platformFilter by viewModel.platformFilter.collectAsStateWithLifecycle()
   val selectedCategoryId by viewModel.selectedCategoryId.collectAsStateWithLifecycle()
   val selectedTagFilter by viewModel.selectedTagFilter.collectAsStateWithLifecycle()
@@ -126,10 +134,14 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
   val adminStats by viewModel.adminStats.collectAsStateWithLifecycle()
   val adminGroups by viewModel.adminGroups.collectAsStateWithLifecycle()
   val adminCategories by viewModel.adminCategories.collectAsStateWithLifecycle()
-  val adminReports by viewModel.adminReports.collectAsStateWithLifecycle()
+  val adminCategorySuggestions by viewModel.adminCategorySuggestions.collectAsStateWithLifecycle()
+  val adminGroupedReports by viewModel.adminGroupedReports.collectAsStateWithLifecycle()
+  val adminReviews by viewModel.adminReviews.collectAsStateWithLifecycle()
+  val adminReviewReports by viewModel.adminReviewReports.collectAsStateWithLifecycle()
   val adminAnnouncements by viewModel.adminAnnouncements.collectAsStateWithLifecycle()
 
   val strings = remember(preferences.language) { stringsFor(preferences.language) }
+  val myPendingCount = remember(myGroups) { myGroups.count { it.status == GroupStatus.PENDING } }
 
   val showBottomBar =
     currentDestination?.let { dest ->
@@ -204,8 +216,12 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
               weeklyTrendingGroups = weeklyTrendingGroups,
               recentlyViewed = recentlyViewed,
               categories = publicCategories,
+              categoryCounts = categoryGroupCounts,
               availableTags = availableTags,
               searchQuery = searchQuery,
+              searchHistory = preferences.searchHistory,
+              isGridView = preferences.isGridView,
+              postTypeFilter = postTypeFilter,
               platformFilter = platformFilter,
               selectedCategoryId = selectedCategoryId,
               selectedTagFilter = selectedTagFilter,
@@ -216,10 +232,19 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
               isOffline = isOfflineMode,
               unreadAlertCount = unreadAlertCount,
               isRefreshing = isRefreshing,
+              remindLaterIds = remindLaterIds,
+              aiRemainingUses = aiRemainingUses,
               language = preferences.language,
               strings = strings,
               onSearchQueryChanged = viewModel::onSearchQueryChanged,
+              onRecordSearchHistory = viewModel::addSearchHistory,
+              onRemoveSearchHistoryItem = viewModel::removeSearchHistoryItem,
+              onClearSearchHistory = viewModel::clearSearchHistoryOnly,
+              onToggleGridView = viewModel::setGridView,
+              onSelectLanguage = viewModel::setLanguage,
+              onPostTypeFilterSelected = viewModel::onPostTypeFilterSelected,
               onPlatformFilterSelected = viewModel::onPlatformFilterSelected,
+              onCategorySelected = viewModel::onCategorySelected,
               onClearCategoryFilter = { viewModel.onCategorySelected(null) },
               onTagFilterSelected = viewModel::onTagFilterSelected,
               onLanguageFilterSelected = viewModel::onLanguageFilterSelected,
@@ -249,8 +274,12 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
                 }
               },
               onAskAiAssistant = viewModel::askAiAssistant,
+              onSmartSearch = viewModel::smartSearchWithAi,
+              onSubmitReport = viewModel::submitReport,
+              onToggleRemindLater = viewModel::toggleRemindLater,
               onGroupClick = { group -> navController.navigate(GroupDetailsRoute(group.id)) },
               onToggleFavorite = viewModel::toggleFavorite,
+              onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
             )
           }
 
@@ -271,12 +300,15 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
                 viewModel.onPlatformFilterSelected(PlatformFilter.ALL)
                 navController.popBackStack()
               },
+              onSuggestCategory = viewModel::submitCategorySuggestion,
+              onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
             )
           }
 
           composable<FavoritesRoute> {
             FavoritesScreen(
               favorites = favoriteGroups,
+              remindLaterGroups = remindLaterGroups,
               recentlyViewed = recentlyViewed,
               categories = publicCategories,
               customFolders = preferences.favoriteFolders,
@@ -287,6 +319,7 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
               onExportLists = viewModel::exportFavoritesText,
               onGroupClick = { group -> navController.navigate(GroupDetailsRoute(group.id)) },
               onToggleFavorite = viewModel::toggleFavorite,
+              onRemoveRemindLater = viewModel::removeRemindLater,
             )
           }
 
@@ -314,7 +347,10 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
             SettingsScreen(
               preferences = preferences,
               authState = authState,
+              myPostsCount = myGroups.size,
+              pendingPostsCount = myPendingCount,
               strings = strings,
+              onOpenMyGroups = { navController.navigate(MyGroupsRoute) },
               onOpenAdmin = {
                 if (authState.isAdmin) {
                   navController.navigate(AdminPanelRoute)
@@ -333,21 +369,57 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
             )
           }
 
+          composable<MyGroupsRoute> {
+            MyGroupsScreen(
+              myGroups = myGroups,
+              categories = publicCategories,
+              language = preferences.language,
+              strings = strings,
+              onBack = { navController.popBackStack() },
+              onPublishNew = { navController.navigate(PublishGroupRoute()) },
+              onOpenGroup = { group -> navController.navigate(GroupDetailsRoute(group.id)) },
+              onEditGroup = { group -> navController.navigate(PublishGroupRoute(editGroupId = group.id)) },
+              onDeleteGroup = viewModel::deleteMyGroup,
+              onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            )
+          }
+
           composable<PublishGroupRoute> { backStack ->
             val route = backStack.toRoute<PublishGroupRoute>()
+            val editingGroup =
+              remember(route.editGroupId, myGroups) {
+                route.editGroupId?.let { id -> myGroups.firstOrNull { it.id == id } }
+              }
             PublishGroupScreen(
               categories = publicCategories,
+              savedDraft = preferences.publishDraft,
+              editingGroup = editingGroup,
+              pendingCount = myPendingCount,
+              aiRemainingUses = aiRemainingUses,
               language = preferences.language,
               strings = strings,
               initialInviteUrl = route.initialInviteUrl,
               onBack = { navController.popBackStack() },
-              onUploadImage = viewModel::uploadGroupAvatar,
+              onOpenMyGroups = { navController.navigate(MyGroupsRoute) },
+              onSaveDraft = viewModel::savePublishDraft,
+              onClearDraft = viewModel::clearPublishDraft,
+              onCompressCover = viewModel::compressCoverImage,
+              onImportFromLink = viewModel::importMetadataFromLink,
+              onCheckDuplicateInvite = viewModel::checkDuplicateInviteUrl,
               onAiAutoFill = viewModel::aiAutoFillGroup,
+              onGenerateThreeTones = viewModel::generateAiThreeTones,
+              onRewriteText = viewModel::rewriteTextWithAi,
+              onSuggestCategoryAndTags = viewModel::suggestCategoryAndTagsWithAi,
+              onDetectLanguage = viewModel::detectLanguageWithAi,
+              onAnalyzeSafety = viewModel::analyzeSafety,
+              onSuggestCategory = viewModel::submitCategorySuggestion,
               onSubmitGroup = viewModel::submitUserGroup,
-              onSuccess = {
-                scope.launch { snackbarHostState.showSnackbar(strings.publishPendingSuccessToast) }
+              onUpdatePost = viewModel::updateMyPost,
+              onSuccess = { msg ->
+                scope.launch { snackbarHostState.showSnackbar(msg) }
                 navController.popBackStack()
               },
+              onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
             )
           }
 
@@ -361,18 +433,24 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
               }
             GroupDetailsScreen(
               group = group,
+              currentUid = authState.uid,
               categories = publicCategories,
               similarGroups = similarGroups,
               reviews = reviews,
               safeLinkCheckEnabled = preferences.safeLinkCheckEnabled,
+              isSavedForLater = route.groupId in remindLaterIds,
+              aiRemainingUses = aiRemainingUses,
               language = preferences.language,
               strings = strings,
               onBack = { navController.popBackStack() },
               onRecordRecentlyViewed = viewModel::recordRecentlyViewed,
               onJoinGroup = viewModel::trackJoinClick,
               onToggleFavorite = viewModel::toggleFavorite,
+              onToggleRemindLater = viewModel::toggleRemindLater,
               onSummarizeOrTranslate = viewModel::summarizeOrTranslateGroup,
               onSubmitReview = viewModel::submitGroupReview,
+              onDeleteReview = viewModel::deleteGroupReview,
+              onReportReview = viewModel::reportReview,
               onSubmitReport = viewModel::submitReport,
               onSimilarGroupClick = { sim -> navController.navigate(GroupDetailsRoute(sim.id)) },
               onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
@@ -414,7 +492,10 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
                 stats = adminStats,
                 groups = adminGroups,
                 categories = adminCategories,
-                reports = adminReports,
+                categorySuggestions = adminCategorySuggestions,
+                groupedReports = adminGroupedReports,
+                reviews = adminReviews,
+                reviewReports = adminReviewReports,
                 announcements = adminAnnouncements,
                 language = preferences.language,
                 strings = strings,
@@ -424,23 +505,31 @@ fun GroupHubApp(viewModel: GroupHubViewModel) {
                   navController.popBackStack()
                 },
                 onSaveGroup = viewModel::adminSaveGroup,
+                onFixOldPosts = viewModel::adminFixOldPostsType,
+                onSetOwnerNote = viewModel::adminSetOwnerNote,
                 onDeleteGroup = viewModel::adminDeleteGroup,
                 onApproveGroup = viewModel::adminApproveGroup,
                 onRejectGroup = viewModel::adminRejectGroup,
                 onToggleVerified = viewModel::adminToggleVerified,
                 onToggleFeatured = viewModel::adminToggleFeatured,
                 onToggleVisible = viewModel::adminToggleVisible,
-                onDismissReport = viewModel::adminDismissReport,
-                onHideReportedGroup = viewModel::adminHideReportedGroup,
-                onDeleteReportedGroup = viewModel::adminDeleteReportedGroup,
+                onDismissReportsForGroup = viewModel::adminDismissReportsForGroup,
+                onHideGroupAndResolveReports = viewModel::adminHideGroupAndResolveReports,
+                onDeleteGroupAndResolveReports = viewModel::adminDeleteGroupAndResolveReports,
+                onDeleteReview = viewModel::adminDeleteReview,
+                onDismissReviewReport = viewModel::adminDismissReviewReport,
+                onDeleteReportedReview = viewModel::adminDeleteReportedReview,
                 onSaveCategory = viewModel::adminSaveCategory,
+                onMergeCategories = viewModel::adminMergeCategories,
+                onApproveCategorySuggestion = viewModel::adminApproveCategorySuggestion,
+                onRejectCategorySuggestion = viewModel::adminRejectCategorySuggestion,
                 onMoveCategoryUp = viewModel::adminMoveCategoryUp,
                 onMoveCategoryDown = viewModel::adminMoveCategoryDown,
                 onToggleCategoryVisibility = viewModel::adminToggleCategoryVisibility,
                 onAddDefaultCategories = viewModel::adminAddDefaultCategories,
                 onPublishAnnouncement = viewModel::adminPublishAnnouncement,
                 onDeleteAnnouncement = viewModel::adminDeleteAnnouncement,
-                onUploadImage = viewModel::uploadGroupAvatar,
+                onCompressCover = viewModel::compressCoverImage,
                 onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
               )
             }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +36,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
@@ -42,6 +45,8 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
@@ -63,6 +68,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -85,7 +91,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -100,13 +108,18 @@ import com.example.model.CountryOptions
 import com.example.model.GroupItem
 import com.example.model.GroupPlatform
 import com.example.model.GroupReview
+import com.example.model.PostType
 import com.example.model.ReportReason
-import com.example.model.formatMemberCount
+import com.example.model.ReviewSortOption
+import com.example.model.UserPreferences
+import com.example.model.formatPostCount
 import com.example.ui.components.CategoryIcon3D
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GroupAvatarArt
+import com.example.ui.components.GroupCoverImage
 import com.example.ui.components.LoadingSkeletonList
 import com.example.ui.components.NeonGradientButton
+import com.example.ui.components.PostTypeBadgePill
 import com.example.ui.components.QrCodeImage
 import com.example.ui.components.TelegramBadgeIcon
 import com.example.ui.components.VerifiedBadgeIcon
@@ -126,18 +139,24 @@ import kotlinx.coroutines.launch
 @Composable
 fun GroupDetailsScreen(
   group: GroupItem?,
+  currentUid: String?,
   categories: List<CategoryItem>,
   similarGroups: List<GroupItem>,
   reviews: List<GroupReview>,
   safeLinkCheckEnabled: Boolean,
+  isSavedForLater: Boolean = false,
+  aiRemainingUses: Int = UserPreferences.DAILY_AI_LIMIT,
   language: AppLanguage,
   strings: AppStrings,
   onBack: () -> Unit,
   onRecordRecentlyViewed: (GroupItem) -> Unit,
   onJoinGroup: (String) -> Unit,
   onToggleFavorite: (GroupItem) -> Unit,
+  onToggleRemindLater: suspend (GroupItem) -> Boolean = { false },
   onSummarizeOrTranslate: suspend (text: String, targetLang: AppLanguage?) -> String,
-  onSubmitReview: suspend (groupId: String, rating: Int, chips: List<String>, comment: String) -> Result<Unit>,
+  onSubmitReview: suspend (groupId: String, groupName: String, rating: Int, chips: List<String>, comment: String) -> Result<Unit>,
+  onDeleteReview: suspend (groupId: String) -> Result<Unit>,
+  onReportReview: suspend (review: GroupReview, groupName: String, reason: String) -> Result<Unit>,
   onSubmitReport: suspend (groupId: String, groupName: String, reason: ReportReason, note: String) -> Result<Unit>,
   onSimilarGroupClick: (GroupItem) -> Unit,
   onShowMessage: (String) -> Unit,
@@ -145,11 +164,12 @@ fun GroupDetailsScreen(
 ) {
   val colors = LocalGroupHubColors.current
   val context = LocalContext.current
+  val haptics = LocalHapticFeedback.current
   val scope = rememberCoroutineScope()
 
   var menuExpanded by remember { mutableStateOf(false) }
   var showQrDialog by remember { mutableStateOf(false) }
-  var showSafetyDialog by remember { mutableStateOf(false) }
+  var showJoinConfirmSheet by remember { mutableStateOf(false) }
   var showReportSheet by remember { mutableStateOf(false) }
   var selectedReason by remember { mutableStateOf(ReportReason.BROKEN_LINK) }
   var reportNote by remember { mutableStateOf("") }
@@ -158,15 +178,23 @@ fun GroupDetailsScreen(
   var aiResultText by remember { mutableStateOf<String?>(null) }
   var isAiLoading by remember { mutableStateOf(false) }
 
-  var reviewRating by remember { mutableIntStateOf(5) }
+  var reviewRating by remember { mutableIntStateOf(0) }
   var selectedFeedbackChips by remember { mutableStateOf<Set<String>>(emptySet()) }
   var reviewComment by remember { mutableStateOf("") }
   var isSubmittingReview by remember { mutableStateOf(false) }
+  var isEditingMyReview by remember { mutableStateOf(false) }
+  var reviewSortOption by remember { mutableStateOf(ReviewSortOption.NEWEST) }
+  var reportingReviewTarget by remember { mutableStateOf<GroupReview?>(null) }
+  var reportReviewReason by remember { mutableStateOf("") }
 
   LaunchedEffect(group?.id) {
     if (group != null) {
       onRecordRecentlyViewed(group)
       aiResultText = null
+      reviewRating = 0
+      selectedFeedbackChips = emptySet()
+      reviewComment = ""
+      isEditingMyReview = false
     }
   }
 
@@ -180,6 +208,37 @@ fun GroupDetailsScreen(
   val category = remember(categories, group.categoryId) { categories.firstOrNull { it.id == group.categoryId } }
   val iconKey = group.customIconKey.ifBlank { category?.iconKey ?: group.categoryId }
   val categoryLabel = category?.localizedName(language) ?: group.categoryId
+  val coverSource = group.effectiveCoverUrl
+
+  val myReview =
+    remember(reviews, currentUid) {
+      if (currentUid.isNullOrBlank()) null
+      else reviews.firstOrNull { it.reviewerUid == currentUid }
+    }
+
+  val sortedReviews =
+    remember(reviews, reviewSortOption) {
+      when (reviewSortOption) {
+        ReviewSortOption.NEWEST -> reviews.sortedByDescending { it.createdAtMillis }
+        ReviewSortOption.HIGHEST -> reviews.sortedWith(compareByDescending<GroupReview> { it.rating }.thenByDescending { it.createdAtMillis })
+      }
+    }
+
+  val ratingBreakdown =
+    remember(reviews) {
+      val counts = IntArray(6)
+      reviews.forEach { rev ->
+        val r = rev.rating.coerceIn(1, 5)
+        counts[r]++
+      }
+      counts
+    }
+  val distributionTotal = reviews.size.coerceAtLeast(1)
+  val effectiveAverage =
+    if (group.ratingCount > 0) group.ratingAverage
+    else if (reviews.isNotEmpty()) reviews.map { it.rating }.average()
+    else 0.0
+  val effectiveCount = if (group.ratingCount > 0) group.ratingCount else reviews.size
 
   val feedbackChipOptions =
     remember(strings) {
@@ -191,7 +250,18 @@ fun GroupDetailsScreen(
       )
     }
 
+  fun starRatingLabel(stars: Int): String =
+    when (stars) {
+      1 -> strings.starLabelPoor
+      2 -> strings.starLabelFair
+      3 -> strings.starLabelGood
+      4 -> strings.starLabelVeryGood
+      5 -> strings.starLabelExcellent
+      else -> strings.starPromptSelect
+    }
+
   fun copyInviteLink() {
+    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     runCatching {
       val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
       clipboard?.setPrimaryClip(ClipData.newPlainText("Invite Link", group.inviteUrl))
@@ -200,19 +270,19 @@ fun GroupDetailsScreen(
   }
 
   fun shareGroup() {
-    runCatching {
-      val intent =
-        Intent(Intent.ACTION_SEND).apply {
-          type = "text/plain"
-          putExtra(Intent.EXTRA_TEXT, "${strings.shareGroupText} ${group.name}: ${group.inviteUrl}")
-        }
-      context.startActivity(Intent.createChooser(intent, group.name))
-    }.onFailure {
-      onShowMessage(strings.errorTitle)
+    scope.launch {
+      MediaAndQrUtils.sharePostWithCover(
+        context = context,
+        group = group,
+        categoryLabel = categoryLabel,
+        language = language,
+        strings = strings,
+      )
     }
   }
 
   fun openInviteLink() {
+    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
     onJoinGroup(group.id)
     try {
       val intent = Intent(Intent.ACTION_VIEW, Uri.parse(group.inviteUrl))
@@ -238,669 +308,1147 @@ fun GroupDetailsScreen(
         Modifier
           .fillMaxSize()
           .widthIn(max = 600.dp)
-          .verticalScroll(rememberScrollState())
           .navigationBarsPadding(),
     ) {
-      // Hero Cover
-      Box(
+      // Pinned Status-Bar-Safe Top Bar so scrolling content never sits behind status bar icons
+      Row(
         modifier =
           Modifier
             .fillMaxWidth()
-            .height(255.dp)
-            .background(Brush.verticalGradient(listOf(Color(0xFF0A143A), Color(0xFF281A6B), Color(0xFF134DA8)))),
+            .background(colors.bgTop.copy(alpha = 0.94f))
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-          if (size.width <= 0f || size.height <= 0f) return@Canvas
-          val r1 = (size.width * 0.50f).coerceAtLeast(1f)
-          val r2 = (size.width * 0.45f).coerceAtLeast(1f)
-          drawCircle(
-            brush =
-              Brush.radialGradient(
-                colors = listOf(Color(0x8838D4FF), Color.Transparent),
-                center = Offset(size.width * 0.5f, size.height * 0.42f),
-                radius = r1,
-              ),
-            radius = r1,
-            center = Offset(size.width * 0.5f, size.height * 0.42f),
-          )
-          drawCircle(
-            brush =
-              Brush.radialGradient(
-                colors = listOf(Color(0x66B24BF3), Color.Transparent),
-                center = Offset(size.width * 0.85f, size.height * 0.72f),
-                radius = r2,
-              ),
-            radius = r2,
-            center = Offset(size.width * 0.85f, size.height * 0.72f),
-          )
-        }
+        HeroCircleButton(
+          icon = Icons.AutoMirrored.Rounded.ArrowBack,
+          contentDescription = strings.backContentDesc,
+          testTag = "details_back_button",
+          onClick = onBack,
+        )
 
-        Row(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .statusBarsPadding()
-              .padding(horizontal = 12.dp, vertical = 10.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Text(
+          text = group.name,
+          color = colors.textPrimary,
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+          textAlign = TextAlign.Center,
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           HeroCircleButton(
-            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = strings.backContentDesc,
-            testTag = "details_back_button",
-            onClick = onBack,
+            icon = Icons.Rounded.QrCode2,
+            contentDescription = strings.qrCodeLabel,
+            testTag = "details_qr_button",
+            onClick = { showQrDialog = true },
           )
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          HeroCircleButton(
+            icon = Icons.Rounded.Share,
+            contentDescription = strings.shareContentDesc,
+            testTag = "details_share_button",
+            onClick = ::shareGroup,
+          )
+          Box {
             HeroCircleButton(
-              icon = Icons.Rounded.QrCode2,
-              contentDescription = strings.qrCodeLabel,
-              testTag = "details_qr_button",
-              onClick = { showQrDialog = true },
+              icon = Icons.Rounded.MoreVert,
+              contentDescription = strings.moreContentDesc,
+              testTag = "details_more_button",
+              onClick = { menuExpanded = true },
             )
-            HeroCircleButton(
-              icon = Icons.Rounded.Share,
-              contentDescription = strings.shareContentDesc,
-              testTag = "details_share_button",
-              onClick = ::shareGroup,
-            )
-            Box {
-              HeroCircleButton(
-                icon = Icons.Rounded.MoreVert,
-                contentDescription = strings.moreContentDesc,
-                testTag = "details_more_button",
-                onClick = { menuExpanded = true },
+            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+              DropdownMenuItem(
+                text = { Text(strings.favoriteToggleDesc) },
+                leadingIcon = {
+                  Icon(
+                    if (group.isFavorite) Icons.Rounded.Star else Icons.Outlined.StarOutline,
+                    null,
+                    tint = CrownGold,
+                  )
+                },
+                onClick = {
+                  menuExpanded = false
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  onToggleFavorite(group)
+                },
               )
-              DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                DropdownMenuItem(
-                  text = { Text(strings.favoriteToggleDesc) },
-                  leadingIcon = {
-                    Icon(
-                      if (group.isFavorite) Icons.Rounded.Star else Icons.Outlined.StarOutline,
-                      null,
-                      tint = CrownGold,
-                    )
-                  },
-                  onClick = {
-                    menuExpanded = false
-                    onToggleFavorite(group)
-                  },
-                )
-                DropdownMenuItem(
-                  text = { Text(strings.copyLinkLabel) },
-                  leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
-                  onClick = {
-                    menuExpanded = false
-                    copyInviteLink()
-                  },
-                )
-                DropdownMenuItem(
-                  text = { Text(strings.reportButtonLabel, color = BadgeRed) },
-                  leadingIcon = { Icon(Icons.Rounded.Flag, null, tint = BadgeRed) },
-                  onClick = {
-                    menuExpanded = false
-                    showReportSheet = true
-                  },
-                )
-              }
+              DropdownMenuItem(
+                text = { Text(if (isSavedForLater) strings.remindLaterSavedLabel else strings.remindLaterButton) },
+                leadingIcon = {
+                  Icon(
+                    if (isSavedForLater) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                    null,
+                    tint = if (isSavedForLater) CrownGold else NeonBlueEnd,
+                  )
+                },
+                onClick = {
+                  menuExpanded = false
+                  scope.launch {
+                    val saved = onToggleRemindLater(group)
+                    onShowMessage(if (saved) strings.remindLaterSavedToast else strings.remindLaterRemovedToast)
+                  }
+                },
+              )
+              DropdownMenuItem(
+                text = { Text(strings.shareCardButton) },
+                leadingIcon = { Icon(Icons.Rounded.Share, null, tint = PurpleAccentEnd) },
+                onClick = {
+                  menuExpanded = false
+                  shareGroup()
+                },
+              )
+              DropdownMenuItem(
+                text = { Text(strings.copyLinkLabel) },
+                leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
+                onClick = {
+                  menuExpanded = false
+                  copyInviteLink()
+                },
+              )
+              DropdownMenuItem(
+                text = { Text(strings.reportButtonLabel, color = BadgeRed) },
+                leadingIcon = { Icon(Icons.Rounded.Flag, null, tint = BadgeRed) },
+                onClick = {
+                  menuExpanded = false
+                  showReportSheet = true
+                },
+              )
             }
-          }
-        }
-
-        Column(
-          modifier = Modifier.align(Alignment.Center).padding(top = 26.dp, start = 20.dp, end = 20.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-          CategoryIcon3D(iconKey = iconKey, size = 64.dp)
-          Spacer(modifier = Modifier.height(6.dp))
-          Text(
-            text = group.name,
-            color = Color.White,
-            fontSize = 26.sp,
-            fontWeight = FontWeight.ExtraBold,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-          Spacer(modifier = Modifier.height(6.dp))
-          Box(
-            modifier =
-              Modifier
-                .clip(RoundedCornerShape(50))
-                .background(Color.Black.copy(alpha = 0.35f))
-                .border(1.dp, NeonBlueEnd.copy(alpha = 0.7f), RoundedCornerShape(50))
-                .padding(horizontal = 14.dp, vertical = 4.dp),
-          ) {
-            Text(
-              text = "$categoryLabel · ${if (group.platform == GroupPlatform.WHATSAPP) strings.filterWhatsApp else strings.filterTelegram}",
-              color = Color(0xFFE0F2FE),
-              style = MaterialTheme.typography.labelMedium,
-              fontWeight = FontWeight.SemiBold,
-            )
           }
         }
       }
 
-      Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-        Spacer(modifier = Modifier.height(14.dp))
+      Column(
+        modifier =
+          Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
+      ) {
+        // Hero 16:9 Cover or Cosmic Gradient Banner
+        Box(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .aspectRatio(16f / 9f)
+              .background(Brush.verticalGradient(listOf(Color(0xFF0A143A), Color(0xFF281A6B), Color(0xFF134DA8)))),
+        ) {
+          if (!coverSource.isNullOrBlank()) {
+            GroupCoverImage(
+              coverSource = coverSource,
+              iconKey = iconKey,
+              contentDescription = group.name,
+              modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+              modifier =
+                Modifier
+                  .fillMaxSize()
+                  .background(
+                    Brush.verticalGradient(
+                      listOf(
+                        Color.Transparent,
+                        Color.Black.copy(alpha = 0.25f),
+                        Color.Black.copy(alpha = 0.78f),
+                      )
+                    )
+                  ),
+            )
+          } else {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+              if (size.width <= 0f || size.height <= 0f) return@Canvas
+              val r1 = (size.width * 0.50f).coerceAtLeast(1f)
+              val r2 = (size.width * 0.45f).coerceAtLeast(1f)
+              drawCircle(
+                brush =
+                  Brush.radialGradient(
+                    colors = listOf(Color(0x8838D4FF), Color.Transparent),
+                    center = Offset(size.width * 0.5f, size.height * 0.42f),
+                    radius = r1,
+                  ),
+                radius = r1,
+                center = Offset(size.width * 0.5f, size.height * 0.42f),
+              )
+              drawCircle(
+                brush =
+                  Brush.radialGradient(
+                    colors = listOf(Color(0x66B24BF3), Color.Transparent),
+                    center = Offset(size.width * 0.85f, size.height * 0.72f),
+                    radius = r2,
+                  ),
+                radius = r2,
+                center = Offset(size.width * 0.85f, size.height * 0.72f),
+              )
+            }
+          }
 
-        // Floating Info Card + AI Safety Badge
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-          Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-              GroupAvatarArt(iconKey = iconKey, imageUrl = group.imageUrl, size = 64.dp)
-              Spacer(modifier = Modifier.width(12.dp))
-              Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                  Text(
-                    text = group.name,
-                    color = colors.textPrimary,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                  )
-                  if (group.isVerified) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    VerifiedBadgeIcon(size = 18.dp)
-                  }
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                  Icon(Icons.Outlined.Language, null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
-                  Spacer(modifier = Modifier.width(6.dp))
-                  Text(
-                    text = "${formatMemberCount(group.memberCount, language, strings.memberUnit)} • ${strings.visibilityPublic}",
-                    color = colors.textSecondary,
-                    style = MaterialTheme.typography.bodyMedium,
-                  )
-                }
-              }
-              IconButton(
-                onClick = { onToggleFavorite(group) },
-                modifier = Modifier.size(48.dp).testTag("details_favorite_button"),
+          Column(
+            modifier =
+              Modifier
+                .align(if (!coverSource.isNullOrBlank()) Alignment.BottomCenter else Alignment.Center)
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
+            if (coverSource.isNullOrBlank()) {
+              CategoryIcon3D(iconKey = iconKey, size = 58.dp)
+              Spacer(modifier = Modifier.height(6.dp))
+            }
+            Text(
+              text = group.name,
+              color = Color.White,
+              fontSize = 22.sp,
+              fontWeight = FontWeight.ExtraBold,
+              textAlign = TextAlign.Center,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+              PostTypeBadgePill(type = group.type, strings = strings)
+              Box(
+                modifier =
+                  Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .border(1.dp, NeonBlueEnd.copy(alpha = 0.7f), RoundedCornerShape(50))
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
               ) {
-                Icon(
-                  imageVector = if (group.isFavorite) Icons.Rounded.Star else Icons.Outlined.StarOutline,
-                  contentDescription = strings.favoriteToggleDesc,
-                  tint = if (group.isFavorite) CrownGold else colors.textSecondary,
-                  modifier = Modifier.size(26.dp),
+                Text(
+                  text = "$categoryLabel · ${if (group.platform == GroupPlatform.WHATSAPP) strings.filterWhatsApp else strings.filterTelegram}",
+                  color = Color(0xFFE0F2FE),
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = FontWeight.SemiBold,
                 )
               }
             }
+          }
+        }
 
-            Spacer(modifier = Modifier.height(10.dp))
+        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+          Spacer(modifier = Modifier.height(14.dp))
 
-            // AI Verified Safe Badge
-            val isSafe = group.aiSafetyScore >= 70
-            Row(
-              modifier =
-                Modifier
-                  .clip(RoundedCornerShape(12.dp))
-                  .background((if (isSafe) WhatsAppGreen else CrownGold).copy(alpha = 0.14f))
-                  .border(1.dp, (if (isSafe) WhatsAppGreen else CrownGold).copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                  .padding(horizontal = 10.dp, vertical = 6.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Icon(
-                imageVector = if (isSafe) Icons.Rounded.VerifiedUser else Icons.Rounded.WarningAmber,
-                contentDescription = null,
-                tint = if (isSafe) WhatsAppGreen else CrownGold,
-                modifier = Modifier.size(16.dp),
-              )
-              Spacer(modifier = Modifier.width(6.dp))
+          // Info Card + AI Safety Badge
+          GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+              Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                GroupAvatarArt(iconKey = iconKey, imageUrl = coverSource, size = 60.dp)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                      text = group.name,
+                      color = colors.textPrimary,
+                      style = MaterialTheme.typography.titleLarge,
+                      fontWeight = FontWeight.Bold,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (group.isVerified) {
+                      Spacer(modifier = Modifier.width(6.dp))
+                      VerifiedBadgeIcon(size = 18.dp)
+                    }
+                  }
+                  Spacer(modifier = Modifier.height(4.dp))
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Language, null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                      text = "${formatPostCount(group.memberCount, group.type, language, strings)} • ${strings.visibilityPublic}",
+                      color = colors.textSecondary,
+                      style = MaterialTheme.typography.bodyMedium,
+                    )
+                  }
+                }
+                IconButton(
+                  onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleFavorite(group)
+                  },
+                  modifier = Modifier.size(48.dp).testTag("details_favorite_button"),
+                ) {
+                  Icon(
+                    imageVector = if (group.isFavorite) Icons.Rounded.Star else Icons.Outlined.StarOutline,
+                    contentDescription = strings.favoriteToggleDesc,
+                    tint = if (group.isFavorite) CrownGold else colors.textSecondary,
+                    modifier = Modifier.size(26.dp),
+                  )
+                }
+              }
+
+              Spacer(modifier = Modifier.height(10.dp))
+
+              val isSafe = group.aiSafetyScore >= 70
+              Row(
+                modifier =
+                  Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background((if (isSafe) WhatsAppGreen else CrownGold).copy(alpha = 0.14f))
+                    .border(1.dp, (if (isSafe) WhatsAppGreen else CrownGold).copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(
+                  imageVector = if (isSafe) Icons.Rounded.VerifiedUser else Icons.Rounded.WarningAmber,
+                  contentDescription = null,
+                  tint = if (isSafe) WhatsAppGreen else CrownGold,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text =
+                    if (isSafe) "${strings.aiVerifiedSafeBadge} (${group.aiSafetyScore}%)"
+                    else "${strings.aiSafetyReviewWarning} (${group.aiSafetyScore}%)",
+                  color = if (isSafe) WhatsAppGreen else CrownGold,
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+
+              Spacer(modifier = Modifier.height(12.dp))
+
               Text(
-                text =
-                  if (isSafe) "${strings.aiVerifiedSafeBadge} (${group.aiSafetyScore}%)"
-                  else "${strings.aiSafetyReviewWarning} (${group.aiSafetyScore}%)",
-                color = if (isSafe) WhatsAppGreen else CrownGold,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
+                text = group.fullDescription,
+                color = colors.textPrimary,
+                style = MaterialTheme.typography.bodyLarge,
+                lineHeight = 23.sp,
               )
+
+              if (group.tags.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                FlowRow(
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  group.tags.forEach { tag ->
+                    Box(
+                      modifier =
+                        Modifier
+                          .clip(RoundedCornerShape(12.dp))
+                          .background(colors.chipInactiveBg)
+                          .border(1.dp, colors.cardBorder, RoundedCornerShape(12.dp))
+                          .padding(horizontal = 14.dp, vertical = 6.dp),
+                    ) {
+                      Text(tag, color = colors.textPrimary, style = MaterialTheme.typography.labelMedium)
+                    }
+                  }
+                }
+              }
             }
+          }
 
-            Spacer(modifier = Modifier.height(12.dp))
+          Spacer(modifier = Modifier.height(14.dp))
 
-            Text(
-              text = group.fullDescription,
-              color = colors.textPrimary,
-              style = MaterialTheme.typography.bodyLarge,
-              lineHeight = 23.sp,
-            )
-
-            if (group.tags.isNotEmpty()) {
-              Spacer(modifier = Modifier.height(14.dp))
+          // AI Summarize & Translate Card
+          GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Icon(Icons.Rounded.AutoAwesome, null, tint = NeonBlueEnd, modifier = Modifier.size(20.dp))
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text(strings.aiToolsTitle, color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                  text = String.format(Locale.US, strings.aiQuotaRemainingFormat, aiRemainingUses, UserPreferences.DAILY_AI_LIMIT),
+                  color = NeonBlueEnd,
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.SemiBold,
+                )
+              }
+              Spacer(modifier = Modifier.height(10.dp))
               FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                group.tags.forEach { tag ->
-                  Box(
-                    modifier =
-                      Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.chipInactiveBg)
-                        .border(1.dp, colors.cardBorder, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                  ) {
-                    Text(tag, color = colors.textPrimary, style = MaterialTheme.typography.labelMedium)
-                  }
+                AiActionPill(strings.aiSummarizeBulletsButton) { runAiTool(null) }
+                AiActionPill(strings.aiTranslateArButton) { runAiTool(AppLanguage.ARABIC) }
+                AiActionPill(strings.aiTranslateEnButton) { runAiTool(AppLanguage.ENGLISH) }
+                AiActionPill(strings.aiTranslateFrButton) { runAiTool(AppLanguage.FRENCH) }
+              }
+              if (isAiLoading) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  CircularProgressIndicator(color = NeonBlueEnd, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text(strings.aiGeneratingLabel, color = colors.textSecondary, style = MaterialTheme.typography.bodySmall)
                 }
-              }
-            }
-          }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // AI Summarize & Translate Card
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-          Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(Icons.Rounded.AutoAwesome, null, tint = NeonBlueEnd, modifier = Modifier.size(20.dp))
-              Spacer(modifier = Modifier.width(8.dp))
-              Text(strings.aiToolsTitle, color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            FlowRow(
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              AiActionPill(strings.aiSummarizeBulletsButton) { runAiTool(null) }
-              AiActionPill(strings.aiTranslateArButton) { runAiTool(AppLanguage.ARABIC) }
-              AiActionPill(strings.aiTranslateEnButton) { runAiTool(AppLanguage.ENGLISH) }
-              AiActionPill(strings.aiTranslateFrButton) { runAiTool(AppLanguage.FRENCH) }
-            }
-            if (isAiLoading) {
-              Spacer(modifier = Modifier.height(10.dp))
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(color = NeonBlueEnd, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(strings.aiGeneratingLabel, color = colors.textSecondary, style = MaterialTheme.typography.bodySmall)
-              }
-            } else if (aiResultText != null) {
-              Spacer(modifier = Modifier.height(10.dp))
-              Box(
-                modifier =
-                  Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.inputBg)
-                    .border(1.dp, NeonBlueEnd.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                    .padding(12.dp),
-              ) {
-                Text(
-                  text = aiResultText!!,
-                  color = colors.textPrimary,
-                  style = MaterialTheme.typography.bodyMedium,
-                  lineHeight = 20.sp,
-                )
-              }
-            }
-          }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Join Group Button (Safety Checklist gate when enabled)
-        val ctaGradient =
-          if (group.platform == GroupPlatform.WHATSAPP) {
-            listOf(Color(0xFF16A34A), WhatsAppGreen)
-          } else {
-            listOf(NeonBlueStart, NeonBlueEnd)
-          }
-        NeonGradientButton(
-          text = strings.joinGroupButton,
-          gradientColors = ctaGradient,
-          onClick = {
-            if (safeLinkCheckEnabled) showSafetyDialog = true else openInviteLink()
-          },
-          modifier = Modifier.testTag("details_join_button"),
-          leadingContent = {
-            if (group.platform == GroupPlatform.WHATSAPP) WhatsAppBadgeIcon(size = 24.dp) else TelegramBadgeIcon(size = 24.dp)
-          },
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Quick Action Row: Copy Link | QR Code | Report
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          DetailQuickAction(
-            icon = Icons.Rounded.ContentCopy,
-            label = strings.copyLinkLabel,
-            tint = NeonBlueEnd,
-            onClick = ::copyInviteLink,
-            modifier = Modifier.weight(1f),
-          )
-          DetailQuickAction(
-            icon = Icons.Rounded.QrCode2,
-            label = strings.qrCodeLabel,
-            tint = PurpleAccentEnd,
-            onClick = { showQrDialog = true },
-            modifier = Modifier.weight(1f),
-          )
-          DetailQuickAction(
-            icon = Icons.Outlined.Flag,
-            label = strings.reportButtonLabel,
-            tint = BadgeRed,
-            onClick = { showReportSheet = true },
-            modifier = Modifier.weight(1f).testTag("details_report_button"),
-          )
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Additional Info Card
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-          Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Icon(Icons.Outlined.Info, null, tint = NeonBlueEnd, modifier = Modifier.size(20.dp))
-              Spacer(modifier = Modifier.width(10.dp))
-              Text(strings.additionalInfoTitle, color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
-            HorizontalDivider(color = colors.subtleDivider)
-            InfoDetailRow(Icons.Outlined.CalendarToday, strings.createdAtLabel, group.createdAtLabel)
-            HorizontalDivider(color = colors.subtleDivider)
-            InfoDetailRow(Icons.Outlined.Language, strings.languageLabel, group.groupLanguage.uppercase())
-            HorizontalDivider(color = colors.subtleDivider)
-            InfoDetailRow(Icons.Outlined.Public, strings.countryLabel, CountryOptions.label(group.country, strings))
-            HorizontalDivider(color = colors.subtleDivider)
-            Row(
-              modifier =
-                Modifier
-                  .fillMaxWidth()
-                  .clickable(onClick = ::copyInviteLink)
-                  .padding(horizontal = 16.dp, vertical = 14.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Icon(Icons.Outlined.Link, null, tint = PurpleAccentEnd, modifier = Modifier.size(20.dp))
-              Spacer(modifier = Modifier.width(12.dp))
-              Column(modifier = Modifier.weight(1f)) {
-                Text(strings.inviteLinkLabel, color = colors.textSecondary, style = MaterialTheme.typography.labelMedium)
-                Text(group.inviteUrl, color = NeonBlueEnd, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-              }
-              Icon(Icons.Rounded.ContentCopy, strings.copyLinkLabel, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
-            }
-          }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Ratings & Community Reviews Card
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-          Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Star, null, tint = CrownGold, modifier = Modifier.size(22.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(strings.ratingsAndReviewsTitle, color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-              }
-              if (group.ratingCount > 0) {
-                Text(
-                  text = String.format(Locale.US, "%.1f (%d)", group.ratingAverage, group.ratingCount),
-                  color = CrownGold,
-                  style = MaterialTheme.typography.titleSmall,
-                  fontWeight = FontWeight.Bold,
-                )
-              }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(strings.addReviewTitle, color = colors.textSecondary, style = MaterialTheme.typography.labelLarge)
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              (1..5).forEach { star ->
-                IconButton(
-                  onClick = { reviewRating = star },
-                  modifier = Modifier.size(40.dp).testTag("review_star_$star"),
-                ) {
-                  Icon(
-                    imageVector = if (star <= reviewRating) Icons.Rounded.Star else Icons.Outlined.StarOutline,
-                    contentDescription = "$star",
-                    tint = if (star <= reviewRating) CrownGold else colors.textMuted,
-                    modifier = Modifier.size(28.dp),
-                  )
-                }
-              }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              feedbackChipOptions.forEach { chip ->
-                val selected = chip in selectedFeedbackChips
+              } else if (aiResultText != null) {
+                Spacer(modifier = Modifier.height(10.dp))
                 Box(
                   modifier =
                     Modifier
+                      .fillMaxWidth()
                       .clip(RoundedCornerShape(12.dp))
-                      .background(if (selected) NeonBlueStart else colors.chipInactiveBg)
-                      .border(1.dp, if (selected) Color.Transparent else colors.cardBorder, RoundedCornerShape(12.dp))
-                      .clickable {
-                        selectedFeedbackChips =
-                          if (selected) selectedFeedbackChips - chip else selectedFeedbackChips + chip
-                      }
-                      .padding(horizontal = 12.dp, vertical = 6.dp),
+                      .background(colors.inputBg)
+                      .border(1.dp, NeonBlueEnd.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                      .padding(12.dp),
                 ) {
                   Text(
-                    text = chip,
-                    color = if (selected) Color.White else colors.textPrimary,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    text = aiResultText!!,
+                    color = colors.textPrimary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    lineHeight = 20.sp,
                   )
                 }
               }
             }
+          }
 
-            Spacer(modifier = Modifier.height(10.dp))
-            Box(
-              modifier =
-                Modifier
-                  .fillMaxWidth()
-                  .height(68.dp)
-                  .clip(RoundedCornerShape(14.dp))
-                  .background(colors.inputBg)
-                  .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
-                  .padding(12.dp),
-            ) {
-              if (reviewComment.isEmpty()) {
-                Text(strings.reviewCommentPlaceholder, color = colors.textMuted, style = MaterialTheme.typography.bodyMedium)
-              }
-              BasicTextField(
-                value = reviewComment,
-                onValueChange = { reviewComment = it },
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
-                cursorBrush = SolidColor(NeonBlueEnd),
-                modifier = Modifier.fillMaxSize().testTag("review_comment_input"),
-              )
-            }
+          Spacer(modifier = Modifier.height(16.dp))
 
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              Button(
-                onClick = {
-                  if (!isSubmittingReview) {
-                    isSubmittingReview = true
-                    scope.launch {
-                      val res = onSubmitReview(group.id, reviewRating, selectedFeedbackChips.toList(), reviewComment)
-                      isSubmittingReview = false
-                      res.onSuccess {
-                        reviewComment = ""
-                        selectedFeedbackChips = emptySet()
-                        onShowMessage(strings.reviewSubmittedToast)
-                      }.onFailure { err ->
-                        onShowMessage(err.localizedMessage ?: strings.errorTitle)
-                      }
-                    }
-                  }
-                },
-                enabled = !isSubmittingReview,
-                colors = ButtonDefaults.buttonColors(containerColor = NeonBlueStart),
-                modifier = Modifier.weight(1f).height(44.dp).testTag("submit_review_button"),
-              ) {
-                Text(strings.submitReviewButton, color = Color.White, fontWeight = FontWeight.Bold)
-              }
-
-              OutlinedButton(
-                onClick = {
-                  selectedReason = ReportReason.BROKEN_LINK
-                  showReportSheet = true
-                },
-                modifier = Modifier.height(44.dp).testTag("quick_broken_link_button"),
-              ) {
-                Icon(Icons.Rounded.LinkOff, null, tint = BadgeRed, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(strings.quickBrokenLinkReport, color = BadgeRed, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-              }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = colors.subtleDivider)
-            Spacer(modifier = Modifier.height(10.dp))
-
-            if (reviews.isEmpty()) {
-              Text(
-                text = strings.noReviewsYet,
-                color = colors.textSecondary,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center,
-              )
+          // Join Group / Follow Channel Button
+          val ctaGradient =
+            if (group.platform == GroupPlatform.WHATSAPP) {
+              listOf(Color(0xFF16A34A), WhatsAppGreen)
             } else {
-              reviews.take(10).forEach { rev ->
-                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                  ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                      repeat(rev.rating.coerceIn(1, 5)) {
-                        Icon(Icons.Rounded.Star, null, tint = CrownGold, modifier = Modifier.size(15.dp))
-                      }
-                    }
-                    Text(rev.createdAtLabel, color = colors.textMuted, style = MaterialTheme.typography.labelSmall)
-                  }
-                  if (rev.feedbackChips.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                      rev.feedbackChips.forEach { chip ->
-                        Text(
-                          text = chip,
-                          color = NeonBlueEnd,
-                          style = MaterialTheme.typography.labelSmall,
-                          modifier =
-                            Modifier
-                              .clip(RoundedCornerShape(8.dp))
-                              .background(NeonBlueStart.copy(alpha = 0.14f))
-                              .padding(horizontal = 8.dp, vertical = 2.dp),
-                        )
-                      }
-                    }
-                  }
-                  if (rev.comment.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(rev.comment, color = colors.textPrimary, style = MaterialTheme.typography.bodyMedium)
-                  }
+              listOf(NeonBlueStart, NeonBlueEnd)
+            }
+          NeonGradientButton(
+            text = if (group.type == PostType.CHANNEL) strings.followChannelButton else strings.joinGroupButton,
+            gradientColors = ctaGradient,
+            onClick = { showJoinConfirmSheet = true },
+            modifier = Modifier.testTag("details_join_button"),
+            leadingContent = {
+              if (group.platform == GroupPlatform.WHATSAPP) WhatsAppBadgeIcon(size = 24.dp) else TelegramBadgeIcon(size = 24.dp)
+            },
+          )
+
+          Spacer(modifier = Modifier.height(10.dp))
+
+          // Quick Action Row: Copy | Share Card | Save Later | Report
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DetailQuickAction(
+              icon = Icons.Rounded.ContentCopy,
+              label = strings.copyLinkLabel,
+              tint = NeonBlueEnd,
+              onClick = ::copyInviteLink,
+              modifier = Modifier.weight(1f),
+            )
+            DetailQuickAction(
+              icon = Icons.Rounded.Share,
+              label = strings.shareCardButton,
+              tint = PurpleAccentEnd,
+              onClick = ::shareGroup,
+              modifier = Modifier.weight(1f),
+            )
+            DetailQuickAction(
+              icon = if (isSavedForLater) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+              label = if (isSavedForLater) strings.remindLaterSavedLabel else strings.remindLaterButton,
+              tint = if (isSavedForLater) CrownGold else NeonBlueEnd,
+              onClick = {
+                scope.launch {
+                  val saved = onToggleRemindLater(group)
+                  onShowMessage(if (saved) strings.remindLaterSavedToast else strings.remindLaterRemovedToast)
                 }
-                HorizontalDivider(color = colors.subtleDivider)
+              },
+              modifier = Modifier.weight(1f),
+            )
+            DetailQuickAction(
+              icon = Icons.Outlined.Flag,
+              label = strings.reportButtonLabel,
+              tint = BadgeRed,
+              onClick = { showReportSheet = true },
+              modifier = Modifier.weight(1f).testTag("details_report_button"),
+            )
+          }
+
+          Spacer(modifier = Modifier.height(16.dp))
+
+          // Additional Info Card
+          GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(Icons.Outlined.Info, null, tint = NeonBlueEnd, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(strings.additionalInfoTitle, color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+              }
+              HorizontalDivider(color = colors.subtleDivider)
+              InfoDetailRow(Icons.Outlined.CalendarToday, strings.createdAtLabel, group.createdAtLabel)
+              HorizontalDivider(color = colors.subtleDivider)
+              InfoDetailRow(Icons.Outlined.Language, strings.languageLabel, group.groupLanguage.uppercase())
+              HorizontalDivider(color = colors.subtleDivider)
+              InfoDetailRow(Icons.Outlined.Public, strings.countryLabel, CountryOptions.label(group.country, strings))
+              HorizontalDivider(color = colors.subtleDivider)
+              Row(
+                modifier =
+                  Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = ::copyInviteLink)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(Icons.Outlined.Link, null, tint = PurpleAccentEnd, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(strings.inviteLinkLabel, color = colors.textSecondary, style = MaterialTheme.typography.labelMedium)
+                  Text(group.inviteUrl, color = NeonBlueEnd, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(Icons.Rounded.ContentCopy, strings.copyLinkLabel, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
               }
             }
           }
-        }
 
-        // Similar Groups Section
-        if (similarGroups.isNotEmpty()) {
-          Spacer(modifier = Modifier.height(18.dp))
-          Text(
-            text = strings.similarGroupsTitle,
-            color = colors.textPrimary,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-          )
-          Spacer(modifier = Modifier.height(10.dp))
-          LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(items = similarGroups, key = { "sim_${it.id}" }) { sim ->
-              val simIconKey = sim.customIconKey.ifBlank { categories.firstOrNull { it.id == sim.categoryId }?.iconKey ?: sim.categoryId }
-              GlassCard(
-                cornerRadius = 16.dp,
-                modifier = Modifier.width(190.dp).clickable { onSimilarGroupClick(sim) },
+          Spacer(modifier = Modifier.height(16.dp))
+
+          // REBUILT Ratings & Community Reviews Card
+          GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
               ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Icon(Icons.Rounded.Star, null, tint = CrownGold, modifier = Modifier.size(22.dp))
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text(strings.ratingsAndReviewsTitle, color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                if (effectiveCount > 0) {
+                  Text(
+                    text = String.format(Locale.US, "%.1f (%d)", effectiveAverage, effectiveCount),
+                    color = CrownGold,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                  )
+                }
+              }
+
+              // 5-Bar Rating Distribution Summary
+              if (effectiveCount > 0) {
+                Spacer(modifier = Modifier.height(12.dp))
                 Row(
-                  modifier = Modifier.fillMaxWidth().padding(10.dp),
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .clip(RoundedCornerShape(14.dp))
+                      .background(colors.inputBg)
+                      .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
+                      .padding(12.dp),
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  GroupAvatarArt(iconKey = simIconKey, imageUrl = sim.imageUrl, size = 44.dp)
-                  Spacer(modifier = Modifier.width(8.dp))
-                  Column(modifier = Modifier.weight(1f)) {
+                  Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.width(82.dp),
+                  ) {
                     Text(
-                      text = sim.name,
+                      text = String.format(Locale.US, "%.1f", effectiveAverage),
                       color = colors.textPrimary,
-                      style = MaterialTheme.typography.labelLarge,
-                      fontWeight = FontWeight.Bold,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
+                      fontSize = 28.sp,
+                      fontWeight = FontWeight.ExtraBold,
                     )
+                    Row {
+                      (1..5).forEach { idx ->
+                        Icon(
+                          imageVector = Icons.Rounded.Star,
+                          contentDescription = null,
+                          tint = if (idx <= kotlin.math.round(effectiveAverage).toInt()) CrownGold else colors.textMuted,
+                          modifier = Modifier.size(13.dp),
+                        )
+                      }
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                      text = formatMemberCount(sim.memberCount, language, strings.memberUnit),
+                      text = "$effectiveCount",
                       color = colors.textSecondary,
                       style = MaterialTheme.typography.labelSmall,
                     )
                   }
+                  Spacer(modifier = Modifier.width(12.dp))
+                  Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    for (star in 5 downTo 1) {
+                      val barCount = ratingBreakdown[star]
+                      val ratio = if (reviews.isNotEmpty()) barCount.toFloat() / distributionTotal.toFloat() else 0f
+                      Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                          text = "$star★",
+                          color = colors.textSecondary,
+                          style = MaterialTheme.typography.labelSmall,
+                          modifier = Modifier.width(24.dp),
+                        )
+                        LinearProgressIndicator(
+                          progress = { ratio.coerceIn(0f, 1f) },
+                          color = CrownGold,
+                          trackColor = colors.chipInactiveBg,
+                          modifier = Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(50)),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                          text = "$barCount",
+                          color = colors.textMuted,
+                          style = MaterialTheme.typography.labelSmall,
+                          modifier = Modifier.width(20.dp),
+                          textAlign = TextAlign.End,
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+
+              Spacer(modifier = Modifier.height(14.dp))
+
+              if (myReview != null && !isEditingMyReview) {
+                // Existing User Review Summary with Edit & Delete
+                Box(
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .clip(RoundedCornerShape(14.dp))
+                      .background(NeonBlueStart.copy(alpha = 0.12f))
+                      .border(1.dp, NeonBlueEnd.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                      .padding(12.dp),
+                ) {
+                  Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Text(strings.myReviewTitle, color = NeonBlueEnd, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                      Row {
+                        IconButton(
+                          onClick = {
+                            reviewRating = myReview.rating
+                            selectedFeedbackChips = myReview.feedbackChips.toSet()
+                            reviewComment = myReview.comment.take(300)
+                            isEditingMyReview = true
+                          },
+                          modifier = Modifier.size(40.dp).testTag("edit_my_review_button"),
+                        ) {
+                          Icon(Icons.Outlined.Edit, strings.editReview, tint = NeonBlueEnd, modifier = Modifier.size(19.dp))
+                        }
+                        IconButton(
+                          onClick = {
+                            scope.launch {
+                              onDeleteReview(group.id)
+                                .onSuccess {
+                                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                  reviewRating = 0
+                                  selectedFeedbackChips = emptySet()
+                                  reviewComment = ""
+                                  isEditingMyReview = false
+                                  onShowMessage(strings.reviewDeletedToast)
+                                }
+                                .onFailure { onShowMessage(it.localizedMessage ?: strings.errorTitle) }
+                            }
+                          },
+                          modifier = Modifier.size(40.dp).testTag("delete_my_review_button"),
+                        ) {
+                          Icon(Icons.Outlined.DeleteOutline, strings.deleteReview, tint = BadgeRed, modifier = Modifier.size(19.dp))
+                        }
+                      }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                      repeat(myReview.rating.coerceIn(1, 5)) {
+                        Icon(Icons.Rounded.Star, null, tint = CrownGold, modifier = Modifier.size(16.dp))
+                      }
+                      Spacer(modifier = Modifier.width(8.dp))
+                      Text(starRatingLabel(myReview.rating), color = colors.textSecondary, style = MaterialTheme.typography.labelMedium)
+                    }
+                    if (myReview.comment.isNotBlank()) {
+                      Spacer(modifier = Modifier.height(6.dp))
+                      Text(myReview.comment, color = colors.textPrimary, style = MaterialTheme.typography.bodyMedium)
+                    }
+                  }
+                }
+              } else {
+                // Rating & Review Composer (0 stars unselected initially, dynamic label, FlowRow chips, counter, full-width button)
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text(
+                    text = if (isEditingMyReview) strings.editReview else strings.addReviewTitle,
+                    color = colors.textPrimary,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                  )
+                  if (isEditingMyReview) {
+                    TextButton(onClick = { isEditingMyReview = false }) {
+                      Text(strings.cancelLabel, style = MaterialTheme.typography.labelMedium)
+                    }
+                  }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    (1..5).forEach { star ->
+                      IconButton(
+                        onClick = {
+                          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                          reviewRating = star
+                        },
+                        modifier = Modifier.size(44.dp).testTag("review_star_$star"),
+                      ) {
+                        Icon(
+                          imageVector = if (star <= reviewRating) Icons.Rounded.Star else Icons.Outlined.StarOutline,
+                          contentDescription = "$star",
+                          tint = if (star <= reviewRating) CrownGold else colors.textMuted,
+                          modifier = Modifier.size(28.dp),
+                        )
+                      }
+                    }
+                  }
+
+                  Text(
+                    text = starRatingLabel(reviewRating),
+                    color = if (reviewRating > 0) CrownGold else colors.textMuted,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                  )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  feedbackChipOptions.forEach { chip ->
+                    val selected = chip in selectedFeedbackChips
+                    Box(
+                      modifier =
+                        Modifier
+                          .clip(RoundedCornerShape(12.dp))
+                          .background(if (selected) NeonBlueStart else colors.chipInactiveBg)
+                          .border(1.dp, if (selected) Color.Transparent else colors.cardBorder, RoundedCornerShape(12.dp))
+                          .clickable {
+                            selectedFeedbackChips =
+                              if (selected) selectedFeedbackChips - chip else selectedFeedbackChips + chip
+                          }
+                          .padding(horizontal = 12.dp, vertical = 7.dp),
+                    ) {
+                      Text(
+                        text = chip,
+                        color = if (selected) Color.White else colors.textPrimary,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                      )
+                    }
+                  }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .height(84.dp)
+                      .clip(RoundedCornerShape(14.dp))
+                      .background(colors.inputBg)
+                      .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
+                      .padding(12.dp),
+                ) {
+                  if (reviewComment.isEmpty()) {
+                    Text(strings.reviewCommentPlaceholder, color = colors.textMuted, style = MaterialTheme.typography.bodyMedium)
+                  }
+                  BasicTextField(
+                    value = reviewComment,
+                    onValueChange = { if (it.length <= 300) reviewComment = it },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+                    cursorBrush = SolidColor(NeonBlueEnd),
+                    modifier = Modifier.fillMaxSize().testTag("review_comment_input"),
+                  )
+                }
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                  horizontalArrangement = Arrangement.End,
+                ) {
+                  Text(
+                    text = "${reviewComment.length}/300",
+                    color = if (reviewComment.length >= 280) CrownGold else colors.textMuted,
+                    style = MaterialTheme.typography.labelSmall,
+                  )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                val canSend = reviewRating in 1..5 && !isSubmittingReview
+                Button(
+                  onClick = {
+                    if (canSend) {
+                      isSubmittingReview = true
+                      val wasEditing = isEditingMyReview || myReview != null
+                      scope.launch {
+                        val res = onSubmitReview(group.id, group.name, reviewRating, selectedFeedbackChips.toList(), reviewComment)
+                        isSubmittingReview = false
+                        res.onSuccess {
+                          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                          isEditingMyReview = false
+                          reviewComment = ""
+                          selectedFeedbackChips = emptySet()
+                          reviewRating = 0
+                          onShowMessage(if (wasEditing) strings.reviewUpdatedToast else strings.reviewSubmittedToast)
+                        }.onFailure { err ->
+                          onShowMessage(err.localizedMessage ?: strings.errorTitle)
+                        }
+                      }
+                    }
+                  },
+                  enabled = canSend,
+                  shape = RoundedCornerShape(14.dp),
+                  colors =
+                    ButtonDefaults.buttonColors(
+                      containerColor = NeonBlueStart,
+                      disabledContainerColor = colors.chipInactiveBg,
+                    ),
+                  modifier = Modifier.fillMaxWidth().height(50.dp).testTag("submit_review_button"),
+                ) {
+                  if (isSubmittingReview) {
+                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                  } else {
+                    Text(
+                      text = if (isEditingMyReview) strings.updateReviewButton else strings.submitReviewButton,
+                      color = if (canSend) Color.White else colors.textMuted,
+                      style = MaterialTheme.typography.titleSmall,
+                      fontWeight = FontWeight.Bold,
+                    )
+                  }
+                }
+              }
+
+              Spacer(modifier = Modifier.height(14.dp))
+              HorizontalDivider(color = colors.subtleDivider)
+              Spacer(modifier = Modifier.height(10.dp))
+
+              // Sort Row + Reviews List
+              if (sortedReviews.isEmpty()) {
+                Text(
+                  text = strings.noReviewsYet,
+                  color = colors.textSecondary,
+                  style = MaterialTheme.typography.bodySmall,
+                  modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                  textAlign = TextAlign.Center,
+                )
+              } else {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  ReviewSortOption.entries.forEach { opt ->
+                    val active = reviewSortOption == opt
+                    Box(
+                      modifier =
+                        Modifier
+                          .clip(RoundedCornerShape(10.dp))
+                          .background(if (active) NeonBlueStart else colors.chipInactiveBg)
+                          .clickable { reviewSortOption = opt }
+                          .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                      Text(
+                        text = opt.localizedLabel(strings),
+                        color = if (active) Color.White else colors.textSecondary,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                      )
+                    }
+                  }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+
+                sortedReviews.take(25).forEach { rev ->
+                  val isMine = !currentUid.isNullOrBlank() && rev.reviewerUid == currentUid
+                  Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Row(verticalAlignment = Alignment.CenterVertically) {
+                        repeat(rev.rating.coerceIn(1, 5)) {
+                          Icon(Icons.Rounded.Star, null, tint = CrownGold, modifier = Modifier.size(15.dp))
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(rev.createdAtLabel, color = colors.textMuted, style = MaterialTheme.typography.labelSmall)
+                      }
+                      if (!isMine) {
+                        IconButton(
+                          onClick = {
+                            reportingReviewTarget = rev
+                            reportReviewReason = ""
+                          },
+                          modifier = Modifier.size(36.dp),
+                        ) {
+                          Icon(
+                            imageVector = Icons.Outlined.Flag,
+                            contentDescription = strings.reportReview,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(16.dp),
+                          )
+                        }
+                      }
+                    }
+                    if (rev.feedbackChips.isNotEmpty()) {
+                      Spacer(modifier = Modifier.height(4.dp))
+                      FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        rev.feedbackChips.forEach { chip ->
+                          Text(
+                            text = chip,
+                            color = NeonBlueEnd,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier =
+                              Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(NeonBlueStart.copy(alpha = 0.14f))
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                          )
+                        }
+                      }
+                    }
+                    if (rev.comment.isNotBlank()) {
+                      Spacer(modifier = Modifier.height(4.dp))
+                      Text(rev.comment, color = colors.textPrimary, style = MaterialTheme.typography.bodyMedium)
+                    }
+                  }
+                  HorizontalDivider(color = colors.subtleDivider)
                 }
               }
             }
           }
-        }
 
-        Spacer(modifier = Modifier.height(28.dp))
+          // Separate small Quick Report: Broken Link action under the Reviews Card
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            horizontalArrangement = Arrangement.Center,
+          ) {
+            TextButton(
+              onClick = {
+                selectedReason = ReportReason.BROKEN_LINK
+                showReportSheet = true
+              },
+              modifier = Modifier.testTag("quick_broken_link_button"),
+            ) {
+              Icon(Icons.Rounded.LinkOff, null, tint = BadgeRed, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = strings.quickBrokenLinkReport,
+                color = BadgeRed,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
+          }
+
+          // Similar Groups Section
+          if (similarGroups.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+              text = strings.similarGroupsTitle,
+              color = colors.textPrimary,
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              items(items = similarGroups, key = { "sim_${it.id}" }) { sim ->
+                val simIconKey = sim.customIconKey.ifBlank { categories.firstOrNull { it.id == sim.categoryId }?.iconKey ?: sim.categoryId }
+                GlassCard(
+                  cornerRadius = 16.dp,
+                  modifier = Modifier.width(190.dp).clickable { onSimilarGroupClick(sim) },
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    GroupAvatarArt(iconKey = simIconKey, imageUrl = sim.effectiveCoverUrl, size = 44.dp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(
+                        text = sim.name,
+                        color = colors.textPrimary,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      Text(
+                        text = formatPostCount(sim.memberCount, sim.type, language, strings),
+                        color = colors.textSecondary,
+                        style = MaterialTheme.typography.labelSmall,
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          Spacer(modifier = Modifier.height(28.dp))
+        }
       }
     }
   }
 
-  // Anti-Spam Safety & Rules Checklist Dialog
-  if (showSafetyDialog) {
+  // Open in WhatsApp / Telegram Confirmation Bottom Sheet (with Safety Rules)
+  if (showJoinConfirmSheet) {
+    ModalBottomSheet(
+      onDismissRequest = { showJoinConfirmSheet = false },
+      containerColor = colors.surfaceElevated,
+      contentColor = colors.textPrimary,
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+      ) {
+        val sheetOpenLabel =
+          if (group.type == PostType.CHANNEL) {
+            if (group.platform == GroupPlatform.WHATSAPP) strings.openChannelInWhatsApp else strings.openChannelInTelegram
+          } else {
+            if (group.platform == GroupPlatform.WHATSAPP) strings.openInWhatsApp else strings.openInTelegram
+          }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          if (group.platform == GroupPlatform.WHATSAPP) {
+            WhatsAppBadgeIcon(size = 30.dp)
+          } else {
+            TelegramBadgeIcon(size = 30.dp)
+          }
+          Spacer(modifier = Modifier.width(10.dp))
+          Text(
+            text = sheetOpenLabel,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(strings.confirmJoinMessage, color = colors.textSecondary, style = MaterialTheme.typography.bodySmall)
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+          text = group.inviteUrl,
+          color = NeonBlueEnd,
+          style = MaterialTheme.typography.bodyMedium,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(12.dp))
+              .background(colors.inputBg)
+              .padding(10.dp),
+        )
+
+        if (safeLinkCheckEnabled) {
+          Spacer(modifier = Modifier.height(14.dp))
+          Text(strings.safetyChecklistTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+          Spacer(modifier = Modifier.height(8.dp))
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SafetyRuleLine(strings.safetyChecklistRule1)
+            SafetyRuleLine(strings.safetyChecklistRule2)
+            SafetyRuleLine(strings.safetyChecklistRule3)
+          }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          OutlinedButton(
+            onClick = {
+              copyInviteLink()
+              showJoinConfirmSheet = false
+            },
+            modifier = Modifier.weight(1f).height(48.dp),
+          ) {
+            Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(strings.copyLinkLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
+          Button(
+            onClick = {
+              showJoinConfirmSheet = false
+              openInviteLink()
+            },
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = if (group.platform == GroupPlatform.WHATSAPP) WhatsAppGreen else NeonBlueStart,
+              ),
+            modifier = Modifier.weight(1f).height(48.dp),
+          ) {
+            Text(
+              text = sheetOpenLabel,
+              color = Color.White,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+        Spacer(modifier = Modifier.height(20.dp))
+      }
+    }
+  }
+
+  // Report Review Dialog
+  if (reportingReviewTarget != null) {
+    val target = reportingReviewTarget!!
     AlertDialog(
-      onDismissRequest = { showSafetyDialog = false },
+      onDismissRequest = { reportingReviewTarget = null },
       containerColor = colors.surfaceElevated,
       titleContentColor = colors.textPrimary,
       textContentColor = colors.textPrimary,
-      title = {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Icon(Icons.Rounded.VerifiedUser, null, tint = WhatsAppGreen)
-          Spacer(modifier = Modifier.width(8.dp))
-          Text(strings.safetyChecklistTitle, fontWeight = FontWeight.Bold)
-        }
-      },
+      title = { Text(strings.reportReview, fontWeight = FontWeight.Bold) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          SafetyRuleLine(strings.safetyChecklistRule1)
-          SafetyRuleLine(strings.safetyChecklistRule2)
-          SafetyRuleLine(strings.safetyChecklistRule3)
+          Text(strings.reportReviewConfirmPrompt, color = colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
+          Box(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .height(80.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.inputBg)
+                .border(1.dp, colors.cardBorder, RoundedCornerShape(12.dp))
+                .padding(10.dp),
+          ) {
+            if (reportReviewReason.isEmpty()) {
+              Text(strings.reportNotePlaceholder, color = colors.textMuted, style = MaterialTheme.typography.bodySmall)
+            }
+            BasicTextField(
+              value = reportReviewReason,
+              onValueChange = { if (it.length <= 300) reportReviewReason = it },
+              textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+              cursorBrush = SolidColor(NeonBlueEnd),
+              modifier = Modifier.fillMaxSize(),
+            )
+          }
         }
       },
       confirmButton = {
         Button(
           onClick = {
-            showSafetyDialog = false
-            openInviteLink()
+            reportingReviewTarget = null
+            scope.launch {
+              onReportReview(target, group.name, reportReviewReason)
+                .onSuccess { onShowMessage(strings.reviewReportedToast) }
+                .onFailure { err ->
+                  val msg = if (err is DuplicateReportException) strings.reportDuplicateError else (err.localizedMessage ?: strings.errorTitle)
+                  onShowMessage(msg)
+                }
+            }
           },
-          colors = ButtonDefaults.buttonColors(containerColor = WhatsAppGreen),
+          colors = ButtonDefaults.buttonColors(containerColor = BadgeRed),
         ) {
-          Text(strings.proceedToJoinButton, color = Color.White, fontWeight = FontWeight.Bold)
+          Text(strings.submitReportButton, color = Color.White, fontWeight = FontWeight.Bold)
         }
       },
       dismissButton = {
-        TextButton(onClick = { showSafetyDialog = false }) { Text(strings.closeLabel) }
+        TextButton(onClick = { reportingReviewTarget = null }) { Text(strings.cancelLabel) }
       },
     )
   }
@@ -1026,7 +1574,7 @@ fun GroupDetailsScreen(
           }
           BasicTextField(
             value = reportNote,
-            onValueChange = { reportNote = it },
+            onValueChange = { if (it.length <= 500) reportNote = it },
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
             cursorBrush = SolidColor(NeonBlueEnd),
             modifier = Modifier.fillMaxSize().testTag("report_note_input"),
@@ -1102,18 +1650,19 @@ private fun HeroCircleButton(
   testTag: String,
   onClick: () -> Unit,
 ) {
+  val colors = LocalGroupHubColors.current
   Box(
     modifier =
       Modifier
-        .size(48.dp)
+        .size(44.dp)
         .clip(CircleShape)
-        .background(Color.Black.copy(alpha = 0.38f))
-        .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+        .background(colors.chipInactiveBg)
+        .border(1.dp, colors.cardBorder, CircleShape)
         .clickable(onClick = onClick)
         .testTag(testTag),
     contentAlignment = Alignment.Center,
   ) {
-    Icon(icon, contentDescription, tint = Color.White, modifier = Modifier.size(22.dp))
+    Icon(icon, contentDescription, tint = colors.textPrimary, modifier = Modifier.size(20.dp))
   }
 }
 

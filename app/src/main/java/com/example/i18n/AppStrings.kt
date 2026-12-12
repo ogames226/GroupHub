@@ -294,6 +294,152 @@ interface AppStrings {
   val statReportsLabel: String
   val uploadingImageLabel: String
   val pickFromDeviceFiles: String
+  val coverImageLabel: String
+  val pickCoverFromDevice: String
+  val pasteCoverUrl: String
+  val removeCover: String
+  val coverDataTooLarge: String
+  val starLabelPoor: String
+  val starLabelFair: String
+  val starLabelGood: String
+  val starLabelVeryGood: String
+  val starLabelExcellent: String
+  val sortReviewsNewest: String
+  val sortReviewsHighest: String
+  val editReview: String
+  val deleteReview: String
+  val reportReview: String
+  val ratingDistributionTitle: String
+  val myReviewTitle: String
+  val updateReviewButton: String
+  val myGroupsTitle: String
+  val statusPendingLabel: String
+  val statusApprovedLabel: String
+  val statusRejectedLabel: String
+  val rejectionReasonLabel: String
+  val maxPendingLimitReached: String
+  val draftSavedToast: String
+  val stepLinkTitle: String
+  val stepDetailsTitle: String
+  val stepCoverTitle: String
+  val stepReviewTitle: String
+  val nextButton: String
+  val previousButton: String
+  val searchHistoryTitle: String
+  val listViewLabel: String
+  val gridViewLabel: String
+  val openInWhatsApp: String
+  val openInTelegram: String
+  val openInBrowserConfirm: String
+  val cancelLabel: String
+  val languageSwitchedToast: String
+  val rejectReasonPrompt: String
+  val adminTabReviewReports: String
+  val starPromptSelect: String
+  val reviewUpdatedToast: String
+  val reviewDeletedToast: String
+  val reviewReportedToast: String
+  val reportReviewConfirmPrompt: String
+  val pasteFromClipboard: String
+  val linkValidLabel: String
+  val linkCheckingDuplicate: String
+  val linkUniqueLabel: String
+  val coverUrlHttpsError: String
+  val editPendingGroupTitle: String
+  val resubmitGroupButton: String
+  val deleteGroupConfirmTitle: String
+  val deleteGroupConfirmBody: String
+  val myGroupsEmptyTitle: String
+  val myGroupsEmptyHint: String
+  val pendingCountNotice: String
+  val discardDraftButton: String
+  val draftRestoredLabel: String
+  val adminTabReviews: String
+  val noReviewsToModerate: String
+  val noReviewReports: String
+  val adminDeleteReview: String
+  val brokenLinkQuickTooltip: String
+  val confirmJoinMessage: String
+  val clearSearchHistory: String
+
+  // Channels & Post Types
+  val postTypeLabel: String
+  val postTypeGroup: String
+  val postTypeChannel: String
+  val filterGroupsOnly: String
+  val filterChannelsOnly: String
+  val subscribersUnit: String
+  val followChannelButton: String
+  val openChannelInWhatsApp: String
+  val openChannelInTelegram: String
+  val reportReasonWrongType: String
+
+  // Import from link
+  val importFromLinkButton: String
+  val importingLinkLabel: String
+  val importLinkSuccessToast: String
+  val importLinkFailedToast: String
+
+  // AI Enhancements & Quota
+  val aiQuotaRemainingFormat: String
+  val aiQuotaExceededToast: String
+  val aiGenerateThreeTonesButton: String
+  val aiToneFormalLabel: String
+  val aiToneFriendlyLabel: String
+  val aiToneEngagingLabel: String
+  val aiChooseToneTitle: String
+  val aiRewriteTextButton: String
+  val aiSuggestCatTagsButton: String
+  val aiDetectLanguageButton: String
+  val aiDetectedLanguageToast: String
+  val aiSmartSearchButton: String
+  val aiSmartSearchHint: String
+  val aiSmartSearchAppliedToast: String
+  val aiRunSafetyCheckButton: String
+
+  // My Posts & Immediate Edits
+  val myPostsTitle: String
+  val ownerNoteLabel: String
+  val immediateEditSuccessToast: String
+  val inviteChangePendingHint: String
+  val editPostTitle: String
+  val tagsMaxThreeHint: String
+
+  // Categories Enhancements
+  val suggestCategoryButton: String
+  val suggestCategoryTitle: String
+  val suggestCategorySuccessToast: String
+  val categoryColorLabel: String
+  val parentCategoryLabel: String
+  val noParentCategoryLabel: String
+  val subcategoriesCountLabel: String
+  val mergeCategoriesTitle: String
+  val mergeSourceLabel: String
+  val mergeTargetLabel: String
+  val mergeCategoriesButton: String
+  val mergeCategoriesSuccessToast: String
+  val categorySuggestionsTitle: String
+  val noCategorySuggestions: String
+
+  // Admin Additions & Grouped Reports
+  val fixOldPostsButton: String
+  val fixedOldPostsToast: String
+  val sendOwnerNoteButton: String
+  val ownerNotePrompt: String
+  val ownerNoteSentToast: String
+  val reportsCountBadge: String
+  val statCategorySuggestions: String
+
+  // Extra Features (Share Card & Remind Me Later)
+  val shareCardButton: String
+  val shareCardTitle: String
+  val remindLaterButton: String
+  val remindLaterSavedLabel: String
+  val remindLaterSavedToast: String
+  val remindLaterRemovedToast: String
+  val remindLaterTabTitle: String
+  val remindLaterEmptyTitle: String
+  val remindLaterEmptyHint: String
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =
@@ -584,6 +730,145 @@ private object ArabicStrings : AppStrings {
   override val statReportsLabel = "البلاغات"
   override val uploadingImageLabel = "جاري ضغط ورفع الصورة..."
   override val pickFromDeviceFiles = "رفع من ملفات الجهاز"
+  override val coverImageLabel = "صورة الغلاف"
+  override val pickCoverFromDevice = "اختيار غلاف من الجهاز"
+  override val pasteCoverUrl = "أو لصق رابط الغلاف (https)"
+  override val removeCover = "إزالة الغلاف"
+  override val coverDataTooLarge = "حجم الغلاف كبير جداً، يجدر تصغيره"
+  override val starLabelPoor = "سيء جداً"
+  override val starLabelFair = "مقبول"
+  override val starLabelGood = "جيد"
+  override val starLabelVeryGood = "جيد جداً"
+  override val starLabelExcellent = "ممتاز"
+  override val sortReviewsNewest = "الأحدث"
+  override val sortReviewsHighest = "الأعلى تقييماً"
+  override val editReview = "تعديل التقييم"
+  override val deleteReview = "حذف التقييم"
+  override val reportReview = "إبلاغ عن التقييم"
+  override val ratingDistributionTitle = "توزيع التقييمات"
+  override val myReviewTitle = "تقييمك"
+  override val updateReviewButton = "تحديث التقييم"
+  override val myGroupsTitle = "مجموعاتي المنشورة"
+  override val statusPendingLabel = "قيد المراجعة"
+  override val statusApprovedLabel = "مقبولة ومنشورة"
+  override val statusRejectedLabel = "مرفوضة"
+  override val rejectionReasonLabel = "سبب الرفض"
+  override val maxPendingLimitReached = "لقد وصلت الحد الأقصى (5) للطلبات المعلقة"
+  override val draftSavedToast = "تم حفظ المسودة محلياً"
+  override val stepLinkTitle = "الخطوة 1: رابط المجموعة"
+  override val stepDetailsTitle = "الخطوة 2: التفاصيل والفئة"
+  override val stepCoverTitle = "الخطوة 3: صورة الغلاف"
+  override val stepReviewTitle = "الخطوة 4: المراجعة والنشر"
+  override val nextButton = "التالي"
+  override val previousButton = "السابق"
+  override val searchHistoryTitle = "عمليات البحث السابقة"
+  override val listViewLabel = "عرض كقائمة"
+  override val gridViewLabel = "عرض كشبكة"
+  override val openInWhatsApp = "فتح في واتساب"
+  override val openInTelegram = "فتح في تلغرام"
+  override val openInBrowserConfirm = "هل تريد فتح الرابط في المتصفح الخارجي؟"
+  override val cancelLabel = "إلغاء"
+  override val languageSwitchedToast = "تم تغيير لغة التطبيق"
+  override val rejectReasonPrompt = "أدخل سبب رفض المجموعة:"
+  override val adminTabReviewReports = "بلاغات التقييمات"
+  override val starPromptSelect = "اختر عدد النجوم لتقييم المجموعة"
+  override val reviewUpdatedToast = "تم تحديث تقييمك بنجاح"
+  override val reviewDeletedToast = "تم حذف تقييمك"
+  override val reviewReportedToast = "تم إرسال بلاغ التقييم للمراجعة"
+  override val reportReviewConfirmPrompt = "اكتب سبب الإبلاغ عن هذا التقييم:"
+  override val pasteFromClipboard = "لصق"
+  override val linkValidLabel = "رابط الدعوة صالح"
+  override val linkCheckingDuplicate = "جاري التحقق من عدم التكرار..."
+  override val linkUniqueLabel = "رابط جديد متاح للنشر"
+  override val coverUrlHttpsError = "رابط الغلاف يجب أن يبدأ بـ https://"
+  override val editPendingGroupTitle = "تعديل المجموعة المعلقة"
+  override val resubmitGroupButton = "تعديل وإعادة إرسال"
+  override val deleteGroupConfirmTitle = "حذف المجموعة؟"
+  override val deleteGroupConfirmBody = "سيتم حذف هذا الطلب نهائياً ولا يمكن التراجع."
+  override val myGroupsEmptyTitle = "لم تنشر أي مجموعات بعد"
+  override val myGroupsEmptyHint = "اضغط على زر + لنشر أول مجموعة لك"
+  override val pendingCountNotice = "الطلبات المعلقة الحالية"
+  override val discardDraftButton = "مسح المسودة"
+  override val draftRestoredLabel = "تمت استعادة المسودة المحفوظة"
+  override val adminTabReviews = "التقييمات"
+  override val noReviewsToModerate = "لا توجد تقييمات للمراجعة"
+  override val noReviewReports = "لا توجد بلاغات على التقييمات"
+  override val adminDeleteReview = "حذف التقييم"
+  override val brokenLinkQuickTooltip = "تبليغ عن رابط معطل"
+  override val confirmJoinMessage = "سيتم فتح رابط الدعوة الخارجي التالي:"
+  override val clearSearchHistory = "مسح السجل"
+
+  override val postTypeLabel = "نوع المنشور"
+  override val postTypeGroup = "مجموعة"
+  override val postTypeChannel = "قناة"
+  override val filterGroupsOnly = "المجموعات"
+  override val filterChannelsOnly = "القنوات"
+  override val subscribersUnit = "مشترك"
+  override val followChannelButton = "متابعة القناة"
+  override val openChannelInWhatsApp = "فتح القناة في واتساب"
+  override val openChannelInTelegram = "فتح القناة في تلغرام"
+  override val reportReasonWrongType = "نوع غير صحيح (مجموعة أم قناة)"
+
+  override val importFromLinkButton = "استيراد من الرابط"
+  override val importingLinkLabel = "جاري جلب بيانات الرابط..."
+  override val importLinkSuccessToast = "تم استيراد الاسم والوصف والغلاف تلقائياً!"
+  override val importLinkFailedToast = "تعذر جلب المعاينة تلقائياً، يمكنك الإدخال يدوياً"
+
+  override val aiQuotaRemainingFormat = "الرصيد اليومي للذكاء الاصطناعي: %d / %d"
+  override val aiQuotaExceededToast = "انتهى الحد اليومي لاستخدام الذكاء الاصطناعي، جرب غداً"
+  override val aiGenerateThreeTonesButton = "توليد 3 أساليب للوصف"
+  override val aiToneFormalLabel = "رسمي واحترافي"
+  override val aiToneFriendlyLabel = "ودّي وترحيبي"
+  override val aiToneEngagingLabel = "جذاب وتفاعلي"
+  override val aiChooseToneTitle = "اختر أسلوب الوصف المناسب"
+  override val aiRewriteTextButton = "تحسين وصياغة النص"
+  override val aiSuggestCatTagsButton = "اقتراح الفئة والوسوم"
+  override val aiDetectLanguageButton = "كشف اللغة"
+  override val aiDetectedLanguageToast = "اللغة المكتشفة:"
+  override val aiSmartSearchButton = "بحث ذكي"
+  override val aiSmartSearchHint = "مثال: قنوات تليجرام عربية لتعلم البرمجة"
+  override val aiSmartSearchAppliedToast = "تم تطبيق فلاتر البحث الذكي"
+  override val aiRunSafetyCheckButton = "فحص الأمان بالذكاء الاصطناعي"
+
+  override val myPostsTitle = "منشوراتي (المجموعات والقنوات)"
+  override val ownerNoteLabel = "ملاحظة الإدارة"
+  override val immediateEditSuccessToast = "تم حفظ التعديلات ونشرها فوراً!"
+  override val inviteChangePendingHint = "ملاحظة: تعديل رابط الدعوة يعيد المنشور إلى المراجعة"
+  override val editPostTitle = "تعديل المنشور"
+  override val tagsMaxThreeHint = "الحد الأقصى 3 وسوم (مفصولة بفاصلة)"
+
+  override val suggestCategoryButton = "اقترح تصنيفاً"
+  override val suggestCategoryTitle = "اقتراح تصنيف جديد"
+  override val suggestCategorySuccessToast = "تم إرسال اقتراح التصنيف للإدارة للموافقة"
+  override val categoryColorLabel = "لون التصنيف"
+  override val parentCategoryLabel = "التصنيف الأب (اختياري)"
+  override val noParentCategoryLabel = "تصنيف رئيسي (بدون أب)"
+  override val subcategoriesCountLabel = "تصنيفات فرعية"
+  override val mergeCategoriesTitle = "دمج تصنيفين"
+  override val mergeSourceLabel = "التصنيف المراد نقله وإخفاؤه"
+  override val mergeTargetLabel = "التصنيف الهدف"
+  override val mergeCategoriesButton = "دمج التصنيفات"
+  override val mergeCategoriesSuccessToast = "تم دمج التصنيفين بنجاح"
+  override val categorySuggestionsTitle = "اقتراحات التصنيفات من المستخدمين"
+  override val noCategorySuggestions = "لا توجد اقتراحات تصنيف معلقة"
+
+  override val fixOldPostsButton = "إصلاح المنشورات القديمة (تعيين type=group)"
+  override val fixedOldPostsToast = "تم تحديث المنشورات القديمة بنجاح:"
+  override val sendOwnerNoteButton = "مراسلة المالك"
+  override val ownerNotePrompt = "أدخل ملاحظة تظهر لصاحب المنشور:"
+  override val ownerNoteSentToast = "تم إرسال الملاحظة لصاحب المنشور"
+  override val reportsCountBadge = "بلاغات"
+  override val statCategorySuggestions = "اقتراحات الفئات"
+
+  override val shareCardButton = "بطاقة مشاركة"
+  override val shareCardTitle = "مشاركة البطاقة مع الغلاف"
+  override val remindLaterButton = "ذكرني لاحقاً"
+  override val remindLaterSavedLabel = "محفوظ لاحقاً"
+  override val remindLaterSavedToast = "تمت الإضافة إلى قائمة ذكرني لاحقاً"
+  override val remindLaterRemovedToast = "تمت الإزالة من قائمة ذكرني لاحقاً"
+  override val remindLaterTabTitle = "ذكرني لاحقاً"
+  override val remindLaterEmptyTitle = "قائمة ذكرني لاحقاً فارغة"
+  override val remindLaterEmptyHint = "احفظ أي مجموعة أو قناة لتصفحها أو الانضمام إليها لاحقاً"
 }
 
 @Immutable
@@ -867,6 +1152,145 @@ private object EnglishStrings : AppStrings {
   override val statReportsLabel = "Reports"
   override val uploadingImageLabel = "Compressing & uploading photo..."
   override val pickFromDeviceFiles = "Upload from Files"
+  override val coverImageLabel = "Cover Image"
+  override val pickCoverFromDevice = "Pick Cover from Device"
+  override val pasteCoverUrl = "Or paste cover URL (https)"
+  override val removeCover = "Remove Cover"
+  override val coverDataTooLarge = "Cover image is too large, please pick a smaller image"
+  override val starLabelPoor = "Poor"
+  override val starLabelFair = "Fair"
+  override val starLabelGood = "Good"
+  override val starLabelVeryGood = "Very Good"
+  override val starLabelExcellent = "Excellent"
+  override val sortReviewsNewest = "Newest"
+  override val sortReviewsHighest = "Highest Rating"
+  override val editReview = "Edit Review"
+  override val deleteReview = "Delete Review"
+  override val reportReview = "Report Review"
+  override val ratingDistributionTitle = "Rating Distribution"
+  override val myReviewTitle = "Your Review"
+  override val updateReviewButton = "Update Review"
+  override val myGroupsTitle = "My Submitted Groups"
+  override val statusPendingLabel = "Pending Review"
+  override val statusApprovedLabel = "Approved"
+  override val statusRejectedLabel = "Rejected"
+  override val rejectionReasonLabel = "Rejection Reason"
+  override val maxPendingLimitReached = "You have reached the limit of 5 pending submissions"
+  override val draftSavedToast = "Draft saved locally"
+  override val stepLinkTitle = "Step 1: Group Link"
+  override val stepDetailsTitle = "Step 2: Details & Category"
+  override val stepCoverTitle = "Step 3: Cover Image"
+  override val stepReviewTitle = "Step 4: Review & Submit"
+  override val nextButton = "Next"
+  override val previousButton = "Previous"
+  override val searchHistoryTitle = "Recent Searches"
+  override val listViewLabel = "List View"
+  override val gridViewLabel = "Grid View"
+  override val openInWhatsApp = "Open in WhatsApp"
+  override val openInTelegram = "Open in Telegram"
+  override val openInBrowserConfirm = "Open link in external browser?"
+  override val cancelLabel = "Cancel"
+  override val languageSwitchedToast = "App language updated"
+  override val rejectReasonPrompt = "Enter rejection reason:"
+  override val adminTabReviewReports = "Review Reports"
+  override val starPromptSelect = "Tap stars to rate this group"
+  override val reviewUpdatedToast = "Your review has been updated"
+  override val reviewDeletedToast = "Your review has been deleted"
+  override val reviewReportedToast = "Review reported to moderators"
+  override val reportReviewConfirmPrompt = "Reason for reporting this review:"
+  override val pasteFromClipboard = "Paste"
+  override val linkValidLabel = "Valid invite link"
+  override val linkCheckingDuplicate = "Checking for duplicates..."
+  override val linkUniqueLabel = "Link is available to publish"
+  override val coverUrlHttpsError = "Cover URL must start with https://"
+  override val editPendingGroupTitle = "Edit Pending Group"
+  override val resubmitGroupButton = "Edit & Resubmit"
+  override val deleteGroupConfirmTitle = "Delete Group?"
+  override val deleteGroupConfirmBody = "This submission will be permanently deleted."
+  override val myGroupsEmptyTitle = "No submitted groups yet"
+  override val myGroupsEmptyHint = "Tap + to submit your first WhatsApp or Telegram group"
+  override val pendingCountNotice = "Current pending submissions"
+  override val discardDraftButton = "Clear Draft"
+  override val draftRestoredLabel = "Saved draft restored"
+  override val adminTabReviews = "Reviews"
+  override val noReviewsToModerate = "No reviews to moderate"
+  override val noReviewReports = "No review reports"
+  override val adminDeleteReview = "Delete Review"
+  override val brokenLinkQuickTooltip = "Report broken link"
+  override val confirmJoinMessage = "You are about to open this external invite link:"
+  override val clearSearchHistory = "Clear"
+
+  override val postTypeLabel = "Post Type"
+  override val postTypeGroup = "Group"
+  override val postTypeChannel = "Channel"
+  override val filterGroupsOnly = "Groups"
+  override val filterChannelsOnly = "Channels"
+  override val subscribersUnit = "subscribers"
+  override val followChannelButton = "Follow Channel"
+  override val openChannelInWhatsApp = "Open Channel in WhatsApp"
+  override val openChannelInTelegram = "Open Channel in Telegram"
+  override val reportReasonWrongType = "Wrong type (Group vs Channel)"
+
+  override val importFromLinkButton = "Import from link"
+  override val importingLinkLabel = "Fetching link preview..."
+  override val importLinkSuccessToast = "Imported title, description, and cover!"
+  override val importLinkFailedToast = "Could not fetch preview automatically; enter details manually"
+
+  override val aiQuotaRemainingFormat = "Daily AI uses left: %d / %d"
+  override val aiQuotaExceededToast = "Daily AI limit reached, try again tomorrow"
+  override val aiGenerateThreeTonesButton = "Generate 3 Tones"
+  override val aiToneFormalLabel = "Formal & Pro"
+  override val aiToneFriendlyLabel = "Warm & Friendly"
+  override val aiToneEngagingLabel = "Bold & Engaging"
+  override val aiChooseToneTitle = "Choose Description Tone"
+  override val aiRewriteTextButton = "Improve & Rewrite"
+  override val aiSuggestCatTagsButton = "Suggest Category & Tags"
+  override val aiDetectLanguageButton = "Detect Language"
+  override val aiDetectedLanguageToast = "Detected language:"
+  override val aiSmartSearchButton = "Smart Search"
+  override val aiSmartSearchHint = "e.g. Arabic Telegram coding channels"
+  override val aiSmartSearchAppliedToast = "Smart filters applied"
+  override val aiRunSafetyCheckButton = "AI Safety Check"
+
+  override val myPostsTitle = "My Posts (Groups & Channels)"
+  override val ownerNoteLabel = "Moderator Note"
+  override val immediateEditSuccessToast = "Changes saved and live immediately!"
+  override val inviteChangePendingHint = "Note: changing invite link sends post back to review"
+  override val editPostTitle = "Edit Post"
+  override val tagsMaxThreeHint = "Up to 3 tags (comma-separated)"
+
+  override val suggestCategoryButton = "Suggest Category"
+  override val suggestCategoryTitle = "Suggest a New Category"
+  override val suggestCategorySuccessToast = "Category suggestion sent for admin approval"
+  override val categoryColorLabel = "Category Color"
+  override val parentCategoryLabel = "Parent Category (optional)"
+  override val noParentCategoryLabel = "Top-level category"
+  override val subcategoriesCountLabel = "subcategories"
+  override val mergeCategoriesTitle = "Merge Two Categories"
+  override val mergeSourceLabel = "Source category (moved & hidden)"
+  override val mergeTargetLabel = "Target category"
+  override val mergeCategoriesButton = "Merge Categories"
+  override val mergeCategoriesSuccessToast = "Categories merged successfully"
+  override val categorySuggestionsTitle = "User Category Suggestions"
+  override val noCategorySuggestions = "No pending category suggestions"
+
+  override val fixOldPostsButton = "Fix old posts (set type=group)"
+  override val fixedOldPostsToast = "Updated legacy posts:"
+  override val sendOwnerNoteButton = "Note Owner"
+  override val ownerNotePrompt = "Enter note visible to post owner:"
+  override val ownerNoteSentToast = "Note sent to post owner"
+  override val reportsCountBadge = "reports"
+  override val statCategorySuggestions = "Category Suggestions"
+
+  override val shareCardButton = "Share Card"
+  override val shareCardTitle = "Share Card with Cover"
+  override val remindLaterButton = "Remind me later"
+  override val remindLaterSavedLabel = "Saved for later"
+  override val remindLaterSavedToast = "Added to Remind me later"
+  override val remindLaterRemovedToast = "Removed from Remind me later"
+  override val remindLaterTabTitle = "Remind Later"
+  override val remindLaterEmptyTitle = "Nothing saved for later"
+  override val remindLaterEmptyHint = "Save any group or channel to revisit or join later"
 }
 
 @Immutable
@@ -1150,4 +1574,143 @@ private object FrenchStrings : AppStrings {
   override val statReportsLabel = "Signalements"
   override val uploadingImageLabel = "Compression et envoi de l'image..."
   override val pickFromDeviceFiles = "Importer depuis fichiers"
+  override val coverImageLabel = "Image de couverture"
+  override val pickCoverFromDevice = "Choisir une couverture"
+  override val pasteCoverUrl = "Ou coller l'URL (https)"
+  override val removeCover = "Supprimer la couverture"
+  override val coverDataTooLarge = "Image trop volumineuse"
+  override val starLabelPoor = "Médiocre"
+  override val starLabelFair = "Passable"
+  override val starLabelGood = "Bien"
+  override val starLabelVeryGood = "Très bien"
+  override val starLabelExcellent = "Excellent"
+  override val sortReviewsNewest = "Plus récents"
+  override val sortReviewsHighest = "Meilleure note"
+  override val editReview = "Modifier l'avis"
+  override val deleteReview = "Supprimer l'avis"
+  override val reportReview = "Signaler l'avis"
+  override val ratingDistributionTitle = "Distribution des notes"
+  override val myReviewTitle = "Votre avis"
+  override val updateReviewButton = "Mettre à jour"
+  override val myGroupsTitle = "Mes groupes soumis"
+  override val statusPendingLabel = "En attente"
+  override val statusApprovedLabel = "Approuvé"
+  override val statusRejectedLabel = "Rejeté"
+  override val rejectionReasonLabel = "Motif du rejet"
+  override val maxPendingLimitReached = "Limite de 5 soumissions en attente atteinte"
+  override val draftSavedToast = "Brouillon sauvegardé"
+  override val stepLinkTitle = "Étape 1 : Lien"
+  override val stepDetailsTitle = "Étape 2 : Détails"
+  override val stepCoverTitle = "Étape 3 : Couverture"
+  override val stepReviewTitle = "Étape 4 : Validation"
+  override val nextButton = "Suivant"
+  override val previousButton = "Précédent"
+  override val searchHistoryTitle = "Recherches récentes"
+  override val listViewLabel = "Vue liste"
+  override val gridViewLabel = "Vue grille"
+  override val openInWhatsApp = "Ouvrir dans WhatsApp"
+  override val openInTelegram = "Ouvrir dans Telegram"
+  override val openInBrowserConfirm = "Ouvrir le lien dans le navigateur ?"
+  override val cancelLabel = "Annuler"
+  override val languageSwitchedToast = "Langue mise à jour"
+  override val rejectReasonPrompt = "Entrez le motif du rejet :"
+  override val adminTabReviewReports = "Signalements d'avis"
+  override val starPromptSelect = "Touchez les étoiles pour noter"
+  override val reviewUpdatedToast = "Votre avis a été mis à jour"
+  override val reviewDeletedToast = "Votre avis a été supprimé"
+  override val reviewReportedToast = "Avis signalé aux modérateurs"
+  override val reportReviewConfirmPrompt = "Motif du signalement de cet avis :"
+  override val pasteFromClipboard = "Coller"
+  override val linkValidLabel = "Lien d'invitation valide"
+  override val linkCheckingDuplicate = "Vérification des doublons..."
+  override val linkUniqueLabel = "Lien disponible pour publication"
+  override val coverUrlHttpsError = "L'URL de couverture doit commencer par https://"
+  override val editPendingGroupTitle = "Modifier le groupe en attente"
+  override val resubmitGroupButton = "Modifier et renvoyer"
+  override val deleteGroupConfirmTitle = "Supprimer le groupe ?"
+  override val deleteGroupConfirmBody = "Cette soumission sera définitivement supprimée."
+  override val myGroupsEmptyTitle = "Aucun groupe soumis"
+  override val myGroupsEmptyHint = "Appuyez sur + pour publier votre premier groupe"
+  override val pendingCountNotice = "Soumissions en attente"
+  override val discardDraftButton = "Effacer brouillon"
+  override val draftRestoredLabel = "Brouillon sauvegardé restauré"
+  override val adminTabReviews = "Avis"
+  override val noReviewsToModerate = "Aucun avis à modérer"
+  override val noReviewReports = "Aucun signalement d'avis"
+  override val adminDeleteReview = "Supprimer l'avis"
+  override val brokenLinkQuickTooltip = "Signaler un lien cassé"
+  override val confirmJoinMessage = "Vous allez ouvrir ce lien d'invitation externe :"
+  override val clearSearchHistory = "Effacer"
+
+  override val postTypeLabel = "Type de publication"
+  override val postTypeGroup = "Groupe"
+  override val postTypeChannel = "Chaîne"
+  override val filterGroupsOnly = "Groupes"
+  override val filterChannelsOnly = "Chaînes"
+  override val subscribersUnit = "abonnés"
+  override val followChannelButton = "Suivre la chaîne"
+  override val openChannelInWhatsApp = "Ouvrir la chaîne dans WhatsApp"
+  override val openChannelInTelegram = "Ouvrir la chaîne dans Telegram"
+  override val reportReasonWrongType = "Mauvais type (Groupe vs Chaîne)"
+
+  override val importFromLinkButton = "Importer depuis le lien"
+  override val importingLinkLabel = "Récupération de l'aperçu..."
+  override val importLinkSuccessToast = "Titre, description et couverture importés !"
+  override val importLinkFailedToast = "Import automatique indisponible, saisissez manuellement"
+
+  override val aiQuotaRemainingFormat = "Crédits IA quotidiens : %d / %d"
+  override val aiQuotaExceededToast = "Limite IA quotidienne atteinte, réessayez demain"
+  override val aiGenerateThreeTonesButton = "Générer 3 styles"
+  override val aiToneFormalLabel = "Formel et pro"
+  override val aiToneFriendlyLabel = "Chaleureux"
+  override val aiToneEngagingLabel = "Dynamique"
+  override val aiChooseToneTitle = "Choisir le style"
+  override val aiRewriteTextButton = "Améliorer le texte"
+  override val aiSuggestCatTagsButton = "Suggérer catégorie et tags"
+  override val aiDetectLanguageButton = "Détecter la langue"
+  override val aiDetectedLanguageToast = "Langue détectée :"
+  override val aiSmartSearchButton = "Recherche IA"
+  override val aiSmartSearchHint = "ex. chaînes Telegram arabes de programmation"
+  override val aiSmartSearchAppliedToast = "Filtres intelligents appliqués"
+  override val aiRunSafetyCheckButton = "Contrôle sécurité IA"
+
+  override val myPostsTitle = "Mes publications"
+  override val ownerNoteLabel = "Note de l'administrateur"
+  override val immediateEditSuccessToast = "Modifications enregistrées et en ligne !"
+  override val inviteChangePendingHint = "Note : modifier le lien renvoie la publication en attente"
+  override val editPostTitle = "Modifier la publication"
+  override val tagsMaxThreeHint = "Maximum 3 tags (séparés par des virgules)"
+
+  override val suggestCategoryButton = "Suggérer une catégorie"
+  override val suggestCategoryTitle = "Suggérer une nouvelle catégorie"
+  override val suggestCategorySuccessToast = "Suggestion envoyée aux modérateurs"
+  override val categoryColorLabel = "Couleur"
+  override val parentCategoryLabel = "Catégorie parente (optionnel)"
+  override val noParentCategoryLabel = "Catégorie principale"
+  override val subcategoriesCountLabel = "sous-catégories"
+  override val mergeCategoriesTitle = "Fusionner deux catégories"
+  override val mergeSourceLabel = "Catégorie source (masquée)"
+  override val mergeTargetLabel = "Catégorie cible"
+  override val mergeCategoriesButton = "Fusionner"
+  override val mergeCategoriesSuccessToast = "Catégories fusionnées"
+  override val categorySuggestionsTitle = "Suggestions des utilisateurs"
+  override val noCategorySuggestions = "Aucune suggestion en attente"
+
+  override val fixOldPostsButton = "Corriger anciens posts (type=group)"
+  override val fixedOldPostsToast = "Anciennes publications mises à jour :"
+  override val sendOwnerNoteButton = "Contacter auteur"
+  override val ownerNotePrompt = "Message visible par l'auteur :"
+  override val ownerNoteSentToast = "Note envoyée à l'auteur"
+  override val reportsCountBadge = "signalements"
+  override val statCategorySuggestions = "Suggestions catégories"
+
+  override val shareCardButton = "Carte de partage"
+  override val shareCardTitle = "Partager la carte avec couverture"
+  override val remindLaterButton = "Rappeler plus tard"
+  override val remindLaterSavedLabel = "Sauvegardé"
+  override val remindLaterSavedToast = "Ajouté à Rappeler plus tard"
+  override val remindLaterRemovedToast = "Retiré de Rappeler plus tard"
+  override val remindLaterTabTitle = "Plus tard"
+  override val remindLaterEmptyTitle = "Rien de sauvegardé pour plus tard"
+  override val remindLaterEmptyHint = "Sauvegardez un groupe ou une chaîne pour y revenir plus tard"
 }

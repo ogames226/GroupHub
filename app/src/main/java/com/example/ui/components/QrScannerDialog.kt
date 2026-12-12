@@ -103,20 +103,6 @@ fun QrScannerDialog(
       }
     }
 
-  val legacyImageLauncher =
-    rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-      if (uri != null) {
-        scope.launch {
-          val decoded = MediaAndQrUtils.decodeQrFromUri(context, uri)
-          if (decoded != null) {
-            onCodeDetected(decoded)
-          } else {
-            scanError = strings.scanQrNotFoundError
-          }
-        }
-      }
-    }
-
   Dialog(onDismissRequest = onDismiss) {
     GlassCard(modifier = Modifier.fillMaxWidth()) {
       Column(
@@ -272,11 +258,7 @@ fun QrScannerDialog(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
               )
             }.onFailure {
-              runCatching {
-                legacyImageLauncher.launch("image/*")
-              }.onFailure {
-                scanError = strings.errorTitle
-              }
+              scanError = strings.errorTitle
             }
           },
           modifier = Modifier.fillMaxWidth().height(48.dp),

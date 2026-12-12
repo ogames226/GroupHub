@@ -4,6 +4,28 @@ import androidx.compose.runtime.Immutable
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
 
+enum class PostType(val id: String) {
+  GROUP("group"),
+  CHANNEL("channel");
+
+  fun localizedLabel(strings: AppStrings): String =
+    when (this) {
+      GROUP -> strings.postTypeGroup
+      CHANNEL -> strings.postTypeChannel
+    }
+
+  companion object {
+    fun fromId(id: String?): PostType =
+      entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: GROUP
+  }
+}
+
+enum class PostTypeFilter {
+  ALL,
+  GROUPS,
+  CHANNELS,
+}
+
 enum class GroupPlatform(val id: String) {
   WHATSAPP("whatsapp"),
   TELEGRAM("telegram");
@@ -50,6 +72,7 @@ enum class ReportReason(val id: String) {
   SCAM("scam"),
   INAPPROPRIATE_CONTENT("inappropriate_content"),
   WRONG_CATEGORY("wrong_category"),
+  WRONG_TYPE("wrong_type"),
   OTHER("other");
 
   fun localizedLabel(strings: AppStrings): String =
@@ -59,6 +82,7 @@ enum class ReportReason(val id: String) {
       SCAM -> strings.reportReasonScam
       INAPPROPRIATE_CONTENT -> strings.reportReasonInappropriate
       WRONG_CATEGORY -> strings.reportReasonWrongCategory
+      WRONG_TYPE -> strings.reportReasonWrongType
       OTHER -> strings.reportReasonOther
     }
 
@@ -106,6 +130,8 @@ data class CategoryItem(
   val iconKey: String,
   val order: Int,
   val isVisible: Boolean = true,
+  val colorHex: String = "#3B82F6",
+  val parentId: String = "",
 ) {
   fun localizedName(language: AppLanguage): String =
     when (language) {
@@ -116,6 +142,20 @@ data class CategoryItem(
 }
 
 @Immutable
+data class CategorySuggestion(
+  val id: String,
+  val nameAr: String,
+  val nameEn: String,
+  val nameFr: String,
+  val parentId: String = "",
+  val iconKey: String = "general",
+  val colorHex: String = "#3B82F6",
+  val suggestedBy: String = "",
+  val status: String = "pending",
+  val createdAtLabel: String = "",
+)
+
+@Immutable
 data class GroupItem(
   val id: String,
   val name: String,
@@ -123,11 +163,17 @@ data class GroupItem(
   val fullDescription: String,
   val memberCount: Int,
   val joinCount: Int,
+  val type: PostType = PostType.GROUP,
+  val typeMissing: Boolean = false,
   val platform: GroupPlatform,
   val categoryId: String,
   val inviteUrl: String,
   val inviteUrlNormalized: String = "",
   val imageUrl: String? = null,
+  val coverData: String? = null,
+  val coverUrl: String? = null,
+  val rejectionReason: String? = null,
+  val ownerNote: String? = null,
   val status: GroupStatus = GroupStatus.APPROVED,
   val isVisible: Boolean = true,
   val isVerified: Boolean = false,
@@ -153,6 +199,12 @@ data class GroupItem(
   val effectiveIconKey: String
     get() = customIconKey.takeIf { it.isNotBlank() } ?: categoryId
 
+  val effectiveCoverUrl: String?
+    get() =
+      coverData?.takeIf { it.isNotBlank() }
+        ?: coverUrl?.takeIf { it.isNotBlank() && it.startsWith("https://", ignoreCase = true) }
+        ?: imageUrl?.takeIf { it.isNotBlank() }
+
   val activityPulse: ActivityPulseType?
     get() =
       when {
@@ -169,6 +221,17 @@ enum class ActivityPulseType {
   LINK_CHECKED,
 }
 
+enum class ReviewSortOption {
+  NEWEST,
+  HIGHEST;
+
+  fun localizedLabel(strings: AppStrings): String =
+    when (this) {
+      NEWEST -> strings.sortReviewsNewest
+      HIGHEST -> strings.sortReviewsHighest
+    }
+}
+
 @Immutable
 data class GroupReview(
   val id: String,
@@ -178,10 +241,28 @@ data class GroupReview(
   val feedbackChips: List<String>,
   val comment: String,
   val createdAtLabel: String,
+  val createdAtMillis: Long = 0L,
+  val groupName: String = "",
+)
+
+@Immutable
+data class GroupReviewReport(
+  val id: String,
+  val reviewId: String,
+  val groupId: String,
+  val groupName: String = "",
+  val reviewerUid: String = "",
+  val reviewComment: String = "",
+  val reviewRating: Int = 0,
+  val reporterUid: String = "",
+  val reason: String = "",
+  val status: String = "open",
+  val createdAtLabel: String = "",
 )
 
 @Immutable
 data class AiAutofillResult(
+  val type: PostType = PostType.GROUP,
   val platform: GroupPlatform,
   val categoryId: String,
   val iconKey: String,
@@ -190,6 +271,35 @@ data class AiAutofillResult(
   val tags: List<String>,
   val detectedLanguage: String,
   val usedCloudAi: Boolean = false,
+)
+
+@Immutable
+data class AiToneOption(
+  val toneId: String, // formal, friendly, engaging
+  val shortDescription: String,
+  val fullDescription: String,
+  val usedCloudAi: Boolean = false,
+)
+
+@Immutable
+data class AiSmartSearchResult(
+  val cleanQuery: String,
+  val typeFilter: PostTypeFilter = PostTypeFilter.ALL,
+  val platformFilter: PlatformFilter = PlatformFilter.ALL,
+  val categoryId: String? = null,
+  val languageFilter: String = "ALL",
+  val summary: String = "",
+  val usedCloudAi: Boolean = false,
+)
+
+@Immutable
+data class LinkImportResult(
+  val title: String,
+  val description: String,
+  val imageUrl: String?,
+  val coverData: String?,
+  val detectedType: PostType?,
+  val detectedPlatform: GroupPlatform?,
 )
 
 @Immutable
@@ -252,6 +362,18 @@ data class GroupReport(
 )
 
 @Immutable
+data class GroupedPostReports(
+  val groupId: String,
+  val groupName: String,
+  val reports: List<GroupReport>,
+) {
+  val openCount: Int
+    get() = reports.count { it.status == "open" }
+  val totalCount: Int
+    get() = reports.size
+}
+
+@Immutable
 data class AuthState(
   val uid: String? = null,
   val email: String? = null,
@@ -266,7 +388,49 @@ data class AdminDashboardStats(
   val totalGroups: Int = 0,
   val pendingSubmissions: Int = 0,
   val openReports: Int = 0,
+  val openReviewReports: Int = 0,
+  val pendingCategorySuggestions: Int = 0,
   val totalJoinClicks: Long = 0L,
+)
+
+@Immutable
+data class PublishDraft(
+  val typeId: String = PostType.GROUP.id,
+  val inviteUrl: String = "",
+  val name: String = "",
+  val shortDescription: String = "",
+  val fullDescription: String = "",
+  val platformId: String = GroupPlatform.TELEGRAM.id,
+  val categoryId: String = "",
+  val groupLanguage: String = "ar",
+  val country: String = "INTL",
+  val tags: String = "",
+  val memberCount: String = "",
+  val coverUrl: String = "",
+  val coverData: String = "",
+  val customIconKey: String = "",
+) {
+  val hasContent: Boolean
+    get() =
+      inviteUrl.isNotBlank() ||
+        name.isNotBlank() ||
+        shortDescription.isNotBlank() ||
+        fullDescription.isNotBlank() ||
+        tags.isNotBlank() ||
+        coverUrl.isNotBlank() ||
+        coverData.isNotBlank()
+}
+
+@Immutable
+data class RemindLaterEntry(
+  val groupId: String,
+  val name: String,
+  val typeId: String = PostType.GROUP.id,
+  val platformId: String = GroupPlatform.TELEGRAM.id,
+  val categoryId: String = "general",
+  val coverUrl: String? = null,
+  val inviteUrl: String = "",
+  val savedAtMillis: Long = 0L,
 )
 
 @Immutable
@@ -281,10 +445,20 @@ data class UserPreferences(
   val hideModeratorBadge: Boolean = false,
   val readAnnouncementIds: Set<String> = emptySet(),
   val favoriteFolders: Set<String> = emptySet(),
+  val searchHistory: List<String> = emptyList(),
+  val isGridView: Boolean = false,
+  val publishDraft: PublishDraft = PublishDraft(),
+  val remindLaterItems: List<RemindLaterEntry> = emptyList(),
+  val aiQuotaDate: String = "",
+  val aiCallsUsedToday: Int = 0,
   val submittedGroupsCount: Int = 0,
   val reviewsPostedCount: Int = 0,
   val validReportsCount: Int = 0,
-)
+) {
+  companion object {
+    const val DAILY_AI_LIMIT = 15
+  }
+}
 
 sealed interface AsyncState<out T> {
   data object Loading : AsyncState<Nothing>
@@ -335,4 +509,14 @@ fun formatMemberCount(count: Int, language: AppLanguage, memberUnit: String): St
       else -> "$count"
     }
   return "$compact $memberUnit"
+}
+
+fun formatPostCount(
+  count: Int,
+  type: PostType,
+  language: AppLanguage,
+  strings: AppStrings,
+): String {
+  val unit = if (type == PostType.CHANNEL) strings.subscribersUnit else strings.memberUnit
+  return formatMemberCount(count, language, unit)
 }

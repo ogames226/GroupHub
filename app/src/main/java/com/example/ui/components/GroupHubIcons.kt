@@ -4,12 +4,15 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
 import android.util.Base64
+import android.util.LruCache
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +49,8 @@ import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,9 +70,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.ui.theme.CrownGold
 import com.example.ui.theme.CrownGoldLight
 import com.example.ui.theme.NeonBlueEnd
@@ -80,6 +88,8 @@ import com.example.ui.theme.WhatsAppGreen
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun WhatsAppBadgeIcon(
@@ -782,6 +792,44 @@ fun CategoryIcon3D(
   }
 }
 
+private val base64CoverCache = LruCache<String, ImageBitmap>(40)
+
+@Composable
+fun rememberBase64ImageBitmap(dataUri: String?): ImageBitmap? {
+  val isDataUri = !dataUri.isNullOrBlank() && dataUri.startsWith("data:image/", ignoreCase = true)
+  val key = if (isDataUri) dataUri!!.hashCode().toString() + "_" + dataUri.length else null
+  val cached = remember(key) { key?.let { base64CoverCache.get(it) } }
+  val decoded by
+    produceState<ImageBitmap?>(initialValue = cached, key1 = dataUri) {
+      if (!isDataUri || dataUri == null || key == null) {
+        value = null
+      } else {
+        val hit = base64CoverCache.get(key)
+        if (hit != null) {
+          value = hit
+        } else {
+          val bmp =
+            withContext(Dispatchers.Default) {
+              runCatching {
+                val base64Part = dataUri.substringAfter("base64,", "")
+                if (base64Part.isNotEmpty()) {
+                  val bytes = Base64.decode(base64Part, Base64.DEFAULT)
+                  BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                } else {
+                  null
+                }
+              }.getOrNull()
+            }
+          if (bmp != null) {
+            base64CoverCache.put(key, bmp)
+          }
+          value = bmp
+        }
+      }
+    }
+  return decoded
+}
+
 @Composable
 fun GroupAvatarArt(
   iconKey: String,
@@ -789,25 +837,10 @@ fun GroupAvatarArt(
   size: Dp = 56.dp,
   modifier: Modifier = Modifier,
 ) {
+  val context = LocalContext.current
   val theme = categoryVisualTheme(iconKey)
   val borderBrush = Brush.linearGradient(listOf(NeonBlueEnd.copy(alpha = 0.75f), PurpleAccentEnd.copy(alpha = 0.75f)))
-
-  val base64Bitmap: ImageBitmap? =
-    remember(imageUrl) {
-      if (imageUrl != null && imageUrl.startsWith("data:image/", ignoreCase = true)) {
-        runCatching {
-          val base64Part = imageUrl.substringAfter("base64,", "")
-          if (base64Part.isNotEmpty()) {
-            val bytes = Base64.decode(base64Part, Base64.DEFAULT)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-          } else {
-            null
-          }
-        }.getOrNull()
-      } else {
-        null
-      }
-    }
+  val base64Bitmap = rememberBase64ImageBitmap(imageUrl)
 
   Box(
     modifier =
@@ -828,16 +861,96 @@ fun GroupAvatarArt(
           modifier = Modifier.fillMaxSize(),
         )
       }
-      !imageUrl.isNullOrBlank() && !imageUrl.startsWith("data:image/", ignoreCase = true) -> {
-        AsyncImage(
-          model = imageUrl,
+      !imageUrl.isNullOrBlank() && imageUrl.startsWith("https://", ignoreCase = true) -> {
+        val request =
+          remember(imageUrl) {
+            ImageRequest.Builder(context)
+              .data(imageUrl)
+              .memoryCachePolicy(CachePolicy.ENABLED)
+              .diskCachePolicy(CachePolicy.ENABLED)
+              .crossfade(true)
+              .build()
+          }
+        SubcomposeAsyncImage(
+          model = request,
           contentDescription = null,
           contentScale = ContentScale.Crop,
           modifier = Modifier.fillMaxSize(),
+          loading = { CategoryIcon3D(iconKey = iconKey, size = size * 0.78f) },
+          error = { CategoryIcon3D(iconKey = iconKey, size = size * 0.78f) },
         )
       }
       else -> {
         CategoryIcon3D(iconKey = iconKey, size = size * 0.78f)
+      }
+    }
+  }
+}
+
+@Composable
+fun GroupCoverImage(
+  coverSource: String?,
+  iconKey: String,
+  modifier: Modifier = Modifier,
+  contentDescription: String? = null,
+  fallbackIconSize: Dp = 44.dp,
+) {
+  val context = LocalContext.current
+  val theme = categoryVisualTheme(iconKey)
+  val base64Bitmap = rememberBase64ImageBitmap(coverSource)
+
+  Box(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .aspectRatio(16f / 9f)
+        .background(Brush.linearGradient(theme.darkBg)),
+    contentAlignment = Alignment.Center,
+  ) {
+    when {
+      base64Bitmap != null -> {
+        Image(
+          bitmap = base64Bitmap,
+          contentDescription = contentDescription,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize(),
+        )
+      }
+      !coverSource.isNullOrBlank() && coverSource.startsWith("https://", ignoreCase = true) -> {
+        val request =
+          remember(coverSource) {
+            ImageRequest.Builder(context)
+              .data(coverSource)
+              .memoryCachePolicy(CachePolicy.ENABLED)
+              .diskCachePolicy(CachePolicy.ENABLED)
+              .crossfade(true)
+              .build()
+          }
+        SubcomposeAsyncImage(
+          model = request,
+          contentDescription = contentDescription,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize(),
+          loading = {
+            Box(
+              modifier = Modifier.fillMaxSize().background(Brush.linearGradient(theme.darkBg)),
+              contentAlignment = Alignment.Center,
+            ) {
+              CategoryIcon3D(iconKey = iconKey, size = fallbackIconSize)
+            }
+          },
+          error = {
+            Box(
+              modifier = Modifier.fillMaxSize().background(Brush.linearGradient(theme.darkBg)),
+              contentAlignment = Alignment.Center,
+            ) {
+              CategoryIcon3D(iconKey = iconKey, size = fallbackIconSize)
+            }
+          },
+        )
+      }
+      else -> {
+        CategoryIcon3D(iconKey = iconKey, size = fallbackIconSize)
       }
     }
   }

@@ -27,16 +27,22 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,7 +53,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +65,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -73,6 +83,8 @@ import com.example.ui.theme.CrownGold
 import com.example.ui.theme.LocalGroupHubColors
 import com.example.ui.theme.NeonBlueEnd
 import com.example.ui.theme.NeonBlueStart
+import com.example.ui.theme.PurpleAccentEnd
+import com.example.ui.theme.PurpleAccentStart
 
 @Composable
 fun CosmicBackground(
@@ -566,12 +578,22 @@ fun GroupRowCard(
   strings: AppStrings,
   onClick: () -> Unit,
   onToggleFavorite: () -> Unit,
+  onReportBrokenLink: (() -> Unit)? = null,
+  onReportPost: (() -> Unit)? = null,
+  isSavedForLater: Boolean = false,
+  onToggleRemindLater: (() -> Unit)? = null,
+  onShareCard: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val colors = LocalGroupHubColors.current
+  val haptics = LocalHapticFeedback.current
   val shape = RoundedCornerShape(18.dp)
+  val coverSource = group.effectiveCoverUrl
+  val iconKey = group.customIconKey.ifBlank { categoryIconKey }
+  val hasMenu = onReportPost != null || onToggleRemindLater != null || onShareCard != null
+  var menuExpanded by remember { mutableStateOf(false) }
 
-  Box(
+  Column(
     modifier =
       modifier
         .fillMaxWidth()
@@ -579,16 +601,46 @@ fun GroupRowCard(
         .background(colors.surfaceGlass)
         .border(1.dp, colors.cardBorder, shape)
         .clickable(onClick = onClick)
-        .padding(horizontal = 12.dp, vertical = 12.dp)
         .testTag("group_row_${group.id}"),
   ) {
+    if (!coverSource.isNullOrBlank()) {
+      Box(modifier = Modifier.fillMaxWidth()) {
+        GroupCoverImage(
+          coverSource = coverSource,
+          iconKey = iconKey,
+          contentDescription = group.name,
+          modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)),
+        )
+        Box(
+          modifier =
+            Modifier
+              .align(Alignment.TopStart)
+              .padding(8.dp),
+        ) {
+          PostTypeBadgePill(type = group.type, strings = strings)
+        }
+        Box(
+          modifier =
+            Modifier
+              .align(Alignment.TopEnd)
+              .padding(8.dp),
+        ) {
+          if (group.platform == GroupPlatform.WHATSAPP) {
+            WhatsAppBadgeIcon(size = 28.dp)
+          } else {
+            TelegramBadgeIcon(size = 28.dp)
+          }
+        }
+      }
+    }
+
     Row(
-      modifier = Modifier.fillMaxWidth(),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       GroupAvatarArt(
-        iconKey = group.customIconKey.ifBlank { categoryIconKey },
-        imageUrl = group.imageUrl,
+        iconKey = iconKey,
+        imageUrl = coverSource,
         size = 56.dp,
       )
 
@@ -623,6 +675,9 @@ fun GroupRowCard(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+          if (coverSource.isNullOrBlank()) {
+            PostTypeBadgePill(type = group.type, strings = strings)
+          }
           Text(
             text = formattedMemberCount,
             color = colors.textMuted,
@@ -651,7 +706,7 @@ fun GroupRowCard(
                 Modifier
                   .clip(RoundedCornerShape(8.dp))
                   .background(NeonBlueStart.copy(alpha = 0.16f))
-                  .padding(horizontal = 6.dp, vertical = 2.dp)
+                  .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
               Text(
                 text = pulseLabel,
@@ -665,11 +720,30 @@ fun GroupRowCard(
         }
       }
 
-      Spacer(modifier = Modifier.width(8.dp))
+      Spacer(modifier = Modifier.width(4.dp))
 
       Row(verticalAlignment = Alignment.CenterVertically) {
+        if (onReportBrokenLink != null && !hasMenu) {
+          IconButton(
+            onClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              onReportBrokenLink()
+            },
+            modifier = Modifier.size(48.dp).testTag("broken_link_${group.id}"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.LinkOff,
+              contentDescription = strings.brokenLinkQuickTooltip,
+              tint = colors.textMuted,
+              modifier = Modifier.size(18.dp),
+            )
+          }
+        }
         IconButton(
-          onClick = onToggleFavorite,
+          onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onToggleFavorite()
+          },
           modifier = Modifier.size(48.dp).testTag("fav_toggle_${group.id}"),
         ) {
           Icon(
@@ -679,22 +753,207 @@ fun GroupRowCard(
             modifier = Modifier.size(22.dp),
           )
         }
-        Box {
-          if (group.platform == GroupPlatform.WHATSAPP) {
-            WhatsAppBadgeIcon(size = 30.dp)
-          } else {
-            TelegramBadgeIcon(size = 30.dp)
+        if (hasMenu) {
+          Box {
+            IconButton(
+              onClick = { menuExpanded = true },
+              modifier = Modifier.size(48.dp).testTag("card_menu_${group.id}"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = strings.moreContentDesc,
+                tint = colors.textSecondary,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+            GroupCardOverflowMenu(
+              expanded = menuExpanded,
+              onDismiss = { menuExpanded = false },
+              isSavedForLater = isSavedForLater,
+              strings = strings,
+              onToggleRemindLater = onToggleRemindLater,
+              onShareCard = onShareCard,
+              onReportPost = onReportPost,
+            )
           }
-          if (group.isNew) {
-            Box(
-              modifier =
-                Modifier
-                  .align(Alignment.TopEnd)
-                  .offset(x = 2.dp, y = (-2).dp)
-                  .size(9.dp)
-                  .clip(CircleShape)
-                  .background(BadgeRed)
-                  .border(1.dp, colors.surfaceGlass, CircleShape),
+        } else if (coverSource.isNullOrBlank()) {
+          Box {
+            if (group.platform == GroupPlatform.WHATSAPP) {
+              WhatsAppBadgeIcon(size = 30.dp)
+            } else {
+              TelegramBadgeIcon(size = 30.dp)
+            }
+            if (group.isNew) {
+              Box(
+                modifier =
+                  Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 2.dp, y = (-2).dp)
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(BadgeRed)
+                    .border(1.dp, colors.surfaceGlass, CircleShape),
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun GroupGridCard(
+  group: GroupItem,
+  categoryIconKey: String,
+  formattedMemberCount: String,
+  strings: AppStrings,
+  onClick: () -> Unit,
+  onToggleFavorite: () -> Unit,
+  onReportBrokenLink: (() -> Unit)? = null,
+  onReportPost: (() -> Unit)? = null,
+  isSavedForLater: Boolean = false,
+  onToggleRemindLater: (() -> Unit)? = null,
+  onShareCard: (() -> Unit)? = null,
+  modifier: Modifier = Modifier,
+) {
+  val colors = LocalGroupHubColors.current
+  val haptics = LocalHapticFeedback.current
+  val shape = RoundedCornerShape(18.dp)
+  val iconKey = group.customIconKey.ifBlank { categoryIconKey }
+  val coverSource = group.effectiveCoverUrl
+  val hasMenu = onReportPost != null || onToggleRemindLater != null || onShareCard != null
+  var menuExpanded by remember { mutableStateOf(false) }
+
+  Column(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .clip(shape)
+        .background(colors.surfaceGlass)
+        .border(1.dp, colors.cardBorder, shape)
+        .clickable(onClick = onClick)
+        .testTag("group_grid_${group.id}"),
+  ) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+      GroupCoverImage(
+        coverSource = coverSource,
+        iconKey = iconKey,
+        contentDescription = group.name,
+        fallbackIconSize = 40.dp,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)),
+      )
+      Row(
+        modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        if (group.platform == GroupPlatform.WHATSAPP) {
+          WhatsAppBadgeIcon(size = 24.dp)
+        } else {
+          TelegramBadgeIcon(size = 24.dp)
+        }
+        PostTypeBadgePill(type = group.type, strings = strings)
+      }
+      IconButton(
+        onClick = {
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          onToggleFavorite()
+        },
+        modifier = Modifier.align(Alignment.TopEnd).size(48.dp).testTag("grid_fav_${group.id}"),
+      ) {
+        Icon(
+          imageVector = if (group.isFavorite) Icons.Rounded.Star else Icons.Outlined.StarOutline,
+          contentDescription = strings.favoriteToggleDesc,
+          tint = if (group.isFavorite) CrownGold else Color.White,
+          modifier = Modifier.size(20.dp),
+        )
+      }
+    }
+
+    Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+          text = group.name,
+          color = colors.textPrimary,
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f, fill = false),
+        )
+        if (group.isVerified) {
+          Spacer(modifier = Modifier.width(4.dp))
+          VerifiedBadgeIcon(size = 14.dp)
+        }
+      }
+      Spacer(modifier = Modifier.height(2.dp))
+      Text(
+        text = group.shortDescription,
+        color = colors.textSecondary,
+        style = MaterialTheme.typography.bodySmall,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        minLines = 2,
+      )
+      Spacer(modifier = Modifier.height(6.dp))
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = formattedMemberCount,
+          color = colors.textMuted,
+          style = MaterialTheme.typography.labelSmall,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f),
+        )
+        if (group.ratingCount > 0) {
+          Text(
+            text = "★ ${String.format(java.util.Locale.US, "%.1f", group.ratingAverage)}",
+            color = CrownGold,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+        if (hasMenu) {
+          Box {
+            IconButton(
+              onClick = { menuExpanded = true },
+              modifier = Modifier.size(34.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = strings.moreContentDesc,
+                tint = colors.textMuted,
+                modifier = Modifier.size(16.dp),
+              )
+            }
+            GroupCardOverflowMenu(
+              expanded = menuExpanded,
+              onDismiss = { menuExpanded = false },
+              isSavedForLater = isSavedForLater,
+              strings = strings,
+              onToggleRemindLater = onToggleRemindLater,
+              onShareCard = onShareCard,
+              onReportPost = onReportPost,
+            )
+          }
+        } else if (onReportBrokenLink != null) {
+          IconButton(
+            onClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              onReportBrokenLink()
+            },
+            modifier = Modifier.size(32.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.LinkOff,
+              contentDescription = strings.brokenLinkQuickTooltip,
+              tint = colors.textMuted,
+              modifier = Modifier.size(15.dp),
             )
           }
         }
@@ -702,3 +961,82 @@ fun GroupRowCard(
     }
   }
 }
+
+@Composable
+fun PostTypeBadgePill(
+  type: com.example.model.PostType,
+  strings: AppStrings,
+  modifier: Modifier = Modifier,
+) {
+  val isChannel = type == com.example.model.PostType.CHANNEL
+  val bg = if (isChannel) PurpleAccentStart.copy(alpha = 0.88f) else NeonBlueStart.copy(alpha = 0.85f)
+  Box(
+    modifier =
+      modifier
+        .clip(RoundedCornerShape(8.dp))
+        .background(bg)
+        .padding(horizontal = 6.dp, vertical = 2.dp),
+  ) {
+    Text(
+      text = type.localizedLabel(strings),
+      color = Color.White,
+      fontSize = 10.sp,
+      fontWeight = FontWeight.Bold,
+      maxLines = 1,
+    )
+  }
+}
+
+@Composable
+private fun GroupCardOverflowMenu(
+  expanded: Boolean,
+  onDismiss: () -> Unit,
+  isSavedForLater: Boolean,
+  strings: AppStrings,
+  onToggleRemindLater: (() -> Unit)?,
+  onShareCard: (() -> Unit)?,
+  onReportPost: (() -> Unit)?,
+) {
+  androidx.compose.material3.DropdownMenu(
+    expanded = expanded,
+    onDismissRequest = onDismiss,
+  ) {
+    if (onToggleRemindLater != null) {
+      androidx.compose.material3.DropdownMenuItem(
+        text = { Text(if (isSavedForLater) strings.remindLaterSavedLabel else strings.remindLaterButton) },
+        leadingIcon = {
+          Icon(
+            imageVector = if (isSavedForLater) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+            contentDescription = null,
+            tint = if (isSavedForLater) CrownGold else NeonBlueEnd,
+          )
+        },
+        onClick = {
+          onDismiss()
+          onToggleRemindLater()
+        },
+      )
+    }
+    if (onShareCard != null) {
+      androidx.compose.material3.DropdownMenuItem(
+        text = { Text(strings.shareCardButton) },
+        leadingIcon = { Icon(Icons.Rounded.Share, null, tint = PurpleAccentEnd) },
+        onClick = {
+          onDismiss()
+          onShareCard()
+        },
+      )
+    }
+    if (onReportPost != null) {
+      androidx.compose.material3.DropdownMenuItem(
+        text = { Text(strings.reportButtonLabel, color = BadgeRed) },
+        leadingIcon = { Icon(Icons.Outlined.Flag, null, tint = BadgeRed) },
+        onClick = {
+          onDismiss()
+          onReportPost()
+        },
+      )
+    }
+  }
+}
+

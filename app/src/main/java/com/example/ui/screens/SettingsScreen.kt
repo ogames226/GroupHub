@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
@@ -78,7 +79,10 @@ import com.example.ui.theme.PurpleAccentStart
 fun SettingsScreen(
   preferences: UserPreferences,
   authState: AuthState,
+  myPostsCount: Int = 0,
+  pendingPostsCount: Int = 0,
   strings: AppStrings,
+  onOpenMyGroups: () -> Unit = {},
   onOpenAdmin: () -> Unit,
   onSelectLanguage: (AppLanguage) -> Unit,
   onToggleDarkMode: (Boolean) -> Unit,
@@ -236,6 +240,22 @@ fun SettingsScreen(
       // Settings Menu Rows
       GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxWidth()) {
+          // My Posts Entry Row
+          SettingsRowItem(
+            icon = Icons.Rounded.FolderOpen,
+            iconTint = NeonBlueEnd,
+            title = strings.myPostsTitle,
+            valueLabel =
+              when {
+                pendingPostsCount > 0 -> "$myPostsCount ($pendingPostsCount ${strings.statusPendingLabel})"
+                myPostsCount > 0 -> myPostsCount.toString()
+                else -> null
+              },
+            testTag = "settings_my_posts_row",
+            onClick = onOpenMyGroups,
+          )
+          HorizontalDivider(color = colors.subtleDivider)
+
           // Admin Entry Row
           SettingsRowItem(
             icon = Icons.Rounded.AdminPanelSettings,
