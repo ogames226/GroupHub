@@ -56,13 +56,15 @@ enum class GroupStatus(val id: String) {
 enum class SortOption(val id: String) {
   NEWEST("newest"),
   MOST_JOINED("most_joined"),
-  MOST_MEMBERS("most_members");
+  MOST_MEMBERS("most_members"),
+  TOP_RATED("top_rated");
 
   fun localizedLabel(strings: AppStrings): String =
     when (this) {
       NEWEST -> strings.sortNewest
       MOST_JOINED -> strings.sortMostJoined
       MOST_MEMBERS -> strings.sortMostMembers
+      TOP_RATED -> strings.sortTopRated
     }
 }
 
@@ -318,6 +320,46 @@ data class AiSafetyResult(
   val usedCloudAi: Boolean = false,
 )
 
+@Immutable
+data class SharedLinkPayload(
+  val inviteUrl: String,
+  val suggestedTitle: String = "",
+)
+
+@Immutable
+data class SubmitGroupResult(
+  val groupId: String,
+  val autoApproved: Boolean,
+  val safetyScore: Int,
+)
+
+sealed interface AutoPublishOutcome {
+  data class PublishedImmediately(
+    val groupId: String,
+    val name: String,
+    val postType: PostType,
+    val platform: GroupPlatform,
+    val safetyScore: Int,
+    val categoryId: String,
+    val shortDescription: String,
+  ) : AutoPublishOutcome
+
+  data class QueuedForReview(
+    val groupId: String,
+    val name: String,
+    val safetyScore: Int,
+    val warnings: List<String>,
+  ) : AutoPublishOutcome
+
+  data class AlreadyExists(
+    val existingGroup: GroupItem,
+  ) : AutoPublishOutcome
+
+  data class InvalidOrFailed(
+    val message: String,
+  ) : AutoPublishOutcome
+}
+
 enum class ContributorLevel(val minPoints: Int) {
   BEGINNER(0),
   EXPLORER(3),
@@ -454,6 +496,9 @@ data class UserPreferences(
   val submittedGroupsCount: Int = 0,
   val reviewsPostedCount: Int = 0,
   val validReportsCount: Int = 0,
+  val manualOfflineMode: Boolean = false,
+  val lastSuccessfulSyncMillis: Long = 0L,
+  val localDisplayName: String = "",
 ) {
   companion object {
     const val DAILY_AI_LIMIT = 15

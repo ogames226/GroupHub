@@ -269,6 +269,31 @@ fun GroupDetailsScreen(
     onShowMessage(strings.copiedLinkToast)
   }
 
+  fun copyFormattedInvite() {
+    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    val typeBadge = if (group.type == PostType.CHANNEL) "📢 ${strings.postTypeChannel}" else "👥 ${strings.postTypeGroup}"
+    val platformName = if (group.platform == GroupPlatform.WHATSAPP) strings.filterWhatsApp else strings.filterTelegram
+    val tagLine = group.tags.take(3).joinToString(" ") { "#${it.replace(" ", "_")}" }
+    val formatted =
+      buildString {
+        append("$typeBadge · $platformName\n")
+        append("✨ ${group.name}\n")
+        append("📂 $categoryLabel\n")
+        if (group.shortDescription.isNotBlank()) {
+          append("${group.shortDescription}\n")
+        }
+        if (tagLine.isNotBlank()) {
+          append("$tagLine\n")
+        }
+        append("🔗 ${group.inviteUrl}")
+      }
+    runCatching {
+      val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+      clipboard?.setPrimaryClip(ClipData.newPlainText("GroupHub Invite", formatted))
+    }
+    onShowMessage(strings.formattedInviteCopiedToast)
+  }
+
   fun shareGroup() {
     scope.launch {
       MediaAndQrUtils.sharePostWithCover(
@@ -758,6 +783,16 @@ fun GroupDetailsScreen(
               modifier = Modifier.weight(1f).testTag("details_report_button"),
             )
           }
+
+          Spacer(modifier = Modifier.height(8.dp))
+
+          DetailQuickAction(
+            icon = Icons.Rounded.AutoAwesome,
+            label = strings.copyFormattedInvite,
+            tint = NeonBlueEnd,
+            onClick = ::copyFormattedInvite,
+            modifier = Modifier.fillMaxWidth().testTag("details_copy_formatted_button"),
+          )
 
           Spacer(modifier = Modifier.height(16.dp))
 

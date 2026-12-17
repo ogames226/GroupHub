@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,11 +29,14 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,8 +67,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
+import com.example.i18n.CommunityStrings
+import com.example.i18n.communityStringsFor
 import com.example.model.AuthState
 import com.example.model.ContributorLevel
+import com.example.model.SyncStatusState
 import com.example.model.UserPreferences
 import com.example.ui.components.CrownIcon3D
 import com.example.ui.components.GlassCard
@@ -73,8 +81,9 @@ import com.example.ui.theme.NeonBlueEnd
 import com.example.ui.theme.NeonBlueStart
 import com.example.ui.theme.PurpleAccentEnd
 import com.example.ui.theme.PurpleAccentStart
+import com.example.ui.theme.WhatsAppGreen
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
   preferences: UserPreferences,
@@ -82,6 +91,7 @@ fun SettingsScreen(
   myPostsCount: Int = 0,
   pendingPostsCount: Int = 0,
   strings: AppStrings,
+  onOpenInstantShare: () -> Unit = {},
   onOpenMyGroups: () -> Unit = {},
   onOpenAdmin: () -> Unit,
   onSelectLanguage: (AppLanguage) -> Unit,
@@ -89,6 +99,12 @@ fun SettingsScreen(
   onToggleSafeLinks: (Boolean) -> Unit,
   onToggleHideBadge: (Boolean) -> Unit,
   onClearHistory: () -> Unit,
+  cStrings: CommunityStrings = communityStringsFor(preferences.language),
+  syncStatus: SyncStatusState = SyncStatusState(),
+  onOpenCommunityHubs: () -> Unit = {},
+  onOpenNearby: () -> Unit = {},
+  onToggleManualOffline: (Boolean) -> Unit = {},
+  onSyncNow: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val colors = LocalGroupHubColors.current
@@ -232,6 +248,45 @@ fun SettingsScreen(
             ContributorStatCol(preferences.reviewsPostedCount, strings.statReviewsLabel)
             ContributorStatCol(preferences.validReportsCount, strings.statReportsLabel)
           }
+          Spacer(modifier = Modifier.height(14.dp))
+          HorizontalDivider(color = colors.subtleDivider)
+          Spacer(modifier = Modifier.height(12.dp))
+          Text(
+            text = strings.achievementsTitle,
+            color = colors.textPrimary,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+          )
+          Spacer(modifier = Modifier.height(8.dp))
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            AchievementBadgeChip(
+              icon = Icons.Rounded.Bolt,
+              label = strings.badgeFirstPost,
+              unlocked = preferences.submittedGroupsCount >= 1 || myPostsCount >= 1,
+              accent = NeonBlueEnd,
+            )
+            AchievementBadgeChip(
+              icon = Icons.Rounded.Star,
+              label = strings.badgeReviewer,
+              unlocked = preferences.reviewsPostedCount >= 1,
+              accent = CrownGold,
+            )
+            AchievementBadgeChip(
+              icon = Icons.Rounded.VerifiedUser,
+              label = strings.badgeGuardian,
+              unlocked = preferences.validReportsCount >= 1,
+              accent = WhatsAppGreen,
+            )
+            AchievementBadgeChip(
+              icon = Icons.Rounded.WorkspacePremium,
+              label = strings.badgeExplorer,
+              unlocked = level == ContributorLevel.AMBASSADOR,
+              accent = PurpleAccentEnd,
+            )
+          }
         }
       }
 
@@ -240,6 +295,80 @@ fun SettingsScreen(
       // Settings Menu Rows
       GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxWidth()) {
+          // Channels & Groups Offline/Online Hub
+          SettingsRowItem(
+            icon = Icons.Rounded.FolderOpen,
+            iconTint = WhatsAppGreen,
+            title = cStrings.hubsTitle,
+            valueLabel =
+              if (syncStatus.pendingCount > 0) "${syncStatus.pendingCount} ${cStrings.pendingSyncLabel}"
+              else cStrings.hubsSubtitle,
+            testTag = "settings_hubs_row",
+            onClick = onOpenCommunityHubs,
+          )
+          HorizontalDivider(color = colors.subtleDivider)
+
+          // Nearby Communication
+          SettingsRowItem(
+            icon = Icons.Rounded.Bolt,
+            iconTint = NeonBlueEnd,
+            title = cStrings.nearbyTitle,
+            valueLabel = cStrings.nearbySubtitle,
+            testTag = "settings_nearby_row",
+            onClick = onOpenNearby,
+          )
+          HorizontalDivider(color = colors.subtleDivider)
+
+          // Manual Offline Mode Switch + Sync Now
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .clickable { onToggleManualOffline(!preferences.manualOfflineMode) }
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .testTag("settings_offline_mode_row"),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Box(
+              modifier = Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(CrownGold.copy(alpha = 0.18f)),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(Icons.Rounded.Security, null, tint = CrownGold, modifier = Modifier.size(21.dp))
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(cStrings.manualOfflineToggle, color = colors.textPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+              Text(cStrings.manualOfflineHint, color = colors.textSecondary, style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(
+              checked = preferences.manualOfflineMode,
+              onCheckedChange = onToggleManualOffline,
+              modifier = Modifier.testTag("settings_offline_mode_switch"),
+            )
+          }
+          HorizontalDivider(color = colors.subtleDivider)
+
+          SettingsRowItem(
+            icon = Icons.Rounded.Bolt,
+            iconTint = NeonBlueEnd,
+            title = cStrings.syncNowButton,
+            valueLabel = if (syncStatus.isSyncing) cStrings.syncingLabel else "${syncStatus.pendingCount} ${cStrings.pendingSyncLabel}",
+            testTag = "settings_sync_now_row",
+            onClick = onSyncNow,
+          )
+          HorizontalDivider(color = colors.subtleDivider)
+
+          // AI Quick Share Row
+          SettingsRowItem(
+            icon = Icons.Rounded.Bolt,
+            iconTint = PurpleAccentEnd,
+            title = strings.instantShareTitle,
+            valueLabel = strings.instantShareButton,
+            testTag = "settings_instant_share_row",
+            onClick = onOpenInstantShare,
+          )
+          HorizontalDivider(color = colors.subtleDivider)
+
           // My Posts Entry Row
           SettingsRowItem(
             icon = Icons.Rounded.FolderOpen,
@@ -513,6 +642,35 @@ private fun ContributorStatCol(
       text = label,
       color = colors.textSecondary,
       style = MaterialTheme.typography.labelSmall,
+    )
+  }
+}
+
+@Composable
+private fun AchievementBadgeChip(
+  icon: ImageVector,
+  label: String,
+  unlocked: Boolean,
+  accent: Color,
+) {
+  val colors = LocalGroupHubColors.current
+  val effectiveTint = if (unlocked) accent else colors.textMuted
+  Row(
+    modifier =
+      Modifier
+        .clip(RoundedCornerShape(12.dp))
+        .background(if (unlocked) accent.copy(alpha = 0.16f) else colors.chipInactiveBg.copy(alpha = 0.6f))
+        .border(1.dp, if (unlocked) accent.copy(alpha = 0.55f) else colors.cardBorder, RoundedCornerShape(12.dp))
+        .padding(horizontal = 10.dp, vertical = 7.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Icon(icon, null, tint = effectiveTint, modifier = Modifier.size(16.dp))
+    Spacer(modifier = Modifier.width(6.dp))
+    Text(
+      text = label,
+      color = if (unlocked) colors.textPrimary else colors.textMuted,
+      style = MaterialTheme.typography.labelMedium,
+      fontWeight = if (unlocked) FontWeight.Bold else FontWeight.Medium,
     )
   }
 }

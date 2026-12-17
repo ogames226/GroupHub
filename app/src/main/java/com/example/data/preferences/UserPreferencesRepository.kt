@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -52,6 +53,9 @@ class UserPreferencesRepository(private val context: Context) {
     val SUBMITTED_COUNT = intPreferencesKey("submitted_groups_count")
     val REVIEWS_COUNT = intPreferencesKey("reviews_posted_count")
     val REPORTS_COUNT = intPreferencesKey("valid_reports_count")
+    val MANUAL_OFFLINE_MODE = booleanPreferencesKey("manual_offline_mode")
+    val LAST_SYNC_MILLIS = longPreferencesKey("last_successful_sync_millis")
+    val LOCAL_DISPLAY_NAME = stringPreferencesKey("local_display_name")
   }
 
   val preferencesFlow: Flow<UserPreferences> =
@@ -88,6 +92,9 @@ class UserPreferencesRepository(private val context: Context) {
           submittedGroupsCount = prefs[Keys.SUBMITTED_COUNT] ?: 0,
           reviewsPostedCount = prefs[Keys.REVIEWS_COUNT] ?: 0,
           validReportsCount = prefs[Keys.REPORTS_COUNT] ?: 0,
+          manualOfflineMode = prefs[Keys.MANUAL_OFFLINE_MODE] ?: false,
+          lastSuccessfulSyncMillis = prefs[Keys.LAST_SYNC_MILLIS] ?: 0L,
+          localDisplayName = prefs[Keys.LOCAL_DISPLAY_NAME] ?: "",
         )
       }
 
@@ -267,6 +274,18 @@ class UserPreferencesRepository(private val context: Context) {
     context.dataStore.edit { prefs ->
       prefs[Keys.REPORTS_COUNT] = (prefs[Keys.REPORTS_COUNT] ?: 0) + 1
     }
+  }
+
+  suspend fun setManualOfflineMode(enabled: Boolean) {
+    context.dataStore.edit { it[Keys.MANUAL_OFFLINE_MODE] = enabled }
+  }
+
+  suspend fun setLastSuccessfulSyncMillis(millis: Long) {
+    context.dataStore.edit { it[Keys.LAST_SYNC_MILLIS] = millis }
+  }
+
+  suspend fun setLocalDisplayName(name: String) {
+    context.dataStore.edit { it[Keys.LOCAL_DISPLAY_NAME] = name.trim().take(40) }
   }
 
   private fun currentDayKey(): String =

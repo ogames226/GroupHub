@@ -440,6 +440,35 @@ interface AppStrings {
   val remindLaterTabTitle: String
   val remindLaterEmptyTitle: String
   val remindLaterEmptyHint: String
+
+  // AI Auto-Publish & Expanded Features
+  val publishAutoApprovedToast: String
+  val instantShareTitle: String
+  val instantShareSubtitle: String
+  val instantShareButton: String
+  val aiStepValidatingLink: String
+  val aiStepImportingMeta: String
+  val aiStepSafetyAudit: String
+  val aiStepPublishing: String
+  val autoPublishedSuccessTitle: String
+  val autoPublishedOpenPost: String
+  val autoPublishedEditFull: String
+  val duplicateFoundNotice: String
+  val openExistingPost: String
+  val queuedForReviewNotice: String
+  val sortTopRated: String
+  val verifiedOnlyFilter: String
+  val dailySpotlightTitle: String
+  val quickStatsGroups: String
+  val quickStatsChannels: String
+  val quickStatsVerified: String
+  val copyFormattedInvite: String
+  val formattedInviteCopiedToast: String
+  val achievementsTitle: String
+  val badgeFirstPost: String
+  val badgeReviewer: String
+  val badgeGuardian: String
+  val badgeExplorer: String
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =
@@ -869,6 +898,34 @@ private object ArabicStrings : AppStrings {
   override val remindLaterTabTitle = "ذكرني لاحقاً"
   override val remindLaterEmptyTitle = "قائمة ذكرني لاحقاً فارغة"
   override val remindLaterEmptyHint = "احفظ أي مجموعة أو قناة لتصفحها أو الانضمام إليها لاحقاً"
+
+  override val publishAutoApprovedToast = "تم فحص المحتوى بالذكاء الاصطناعي ونشره مباشرة في التطبيق!"
+  override val instantShareTitle = "مشاركة ونشر تلقائي بالذكاء الاصطناعي"
+  override val instantShareSubtitle = "شارك رابط مجموعتك أو قناتك ليتم فحصه ونشره تلقائياً خلال ثوانٍ"
+  override val instantShareButton = "نشر سريع بالذكاء الاصطناعي"
+  override val aiStepValidatingLink = "التحقق من صحة الرابط وعدم التكرار..."
+  override val aiStepImportingMeta = "جلب الاسم والوصف والغلاف تلقائياً..."
+  override val aiStepSafetyAudit = "فحص المحتوى والأمان بالذكاء الاصطناعي..."
+  override val aiStepPublishing = "جاري النشر المباشر في التطبيق..."
+  override val autoPublishedSuccessTitle = "تم الفحص والنشر المباشر بنجاح!"
+  override val autoPublishedOpenPost = "عرض المنشور الآن"
+  override val autoPublishedEditFull = "تعديل في المحرر الكامل"
+  override val duplicateFoundNotice = "هذا الرابط منشور بالفعل في التطبيق"
+  override val openExistingPost = "فتح المنشور الموجود"
+  override val queuedForReviewNotice = "تم رصد ملاحظات أثناء فحص الذكاء الاصطناعي، لذلك أُرسل للمراجعة:"
+  override val sortTopRated = "الأعلى تقييماً"
+  override val verifiedOnlyFilter = "موثق فقط"
+  override val dailySpotlightTitle = "اختيار اليوم الذكي"
+  override val quickStatsGroups = "مجموعات"
+  override val quickStatsChannels = "قنوات"
+  override val quickStatsVerified = "موثقة"
+  override val copyFormattedInvite = "نسخ دعوة منسقة"
+  override val formattedInviteCopiedToast = "تم نسخ بطاقة الدعوة المنسقة!"
+  override val achievementsTitle = "الإنجازات والأوسمة"
+  override val badgeFirstPost = "أول مساهمة"
+  override val badgeReviewer = "ناقد نشط"
+  override val badgeGuardian = "حارس المجتمع"
+  override val badgeExplorer = "سفير GroupHub"
 }
 
 @Immutable
@@ -1291,6 +1348,34 @@ private object EnglishStrings : AppStrings {
   override val remindLaterTabTitle = "Remind Later"
   override val remindLaterEmptyTitle = "Nothing saved for later"
   override val remindLaterEmptyHint = "Save any group or channel to revisit or join later"
+
+  override val publishAutoApprovedToast = "AI checked your post and published it live immediately!"
+  override val instantShareTitle = "AI Instant Check & Publish"
+  override val instantShareSubtitle = "Share any group or channel link to verify with AI and publish live in seconds"
+  override val instantShareButton = "AI Quick Share"
+  override val aiStepValidatingLink = "Validating link & checking duplicates..."
+  override val aiStepImportingMeta = "Importing name, description & cover..."
+  override val aiStepSafetyAudit = "Running AI content & safety check..."
+  override val aiStepPublishing = "Publishing live to GroupHub..."
+  override val autoPublishedSuccessTitle = "AI Checked & Published Live!"
+  override val autoPublishedOpenPost = "View Post Now"
+  override val autoPublishedEditFull = "Open Full Editor"
+  override val duplicateFoundNotice = "This invite link is already published in GroupHub"
+  override val openExistingPost = "Open Existing Post"
+  override val queuedForReviewNotice = "AI flagged minor checks, so it was queued for moderator review:"
+  override val sortTopRated = "Top Rated"
+  override val verifiedOnlyFilter = "Verified only"
+  override val dailySpotlightTitle = "AI Daily Spotlight"
+  override val quickStatsGroups = "Groups"
+  override val quickStatsChannels = "Channels"
+  override val quickStatsVerified = "Verified"
+  override val copyFormattedInvite = "Copy Invite Card"
+  override val formattedInviteCopiedToast = "Formatted invite copied to clipboard!"
+  override val achievementsTitle = "Achievements & Badges"
+  override val badgeFirstPost = "First Post"
+  override val badgeReviewer = "Active Reviewer"
+  override val badgeGuardian = "Safety Guardian"
+  override val badgeExplorer = "Ambassador"
 }
 
 @Immutable
@@ -1713,4 +1798,32 @@ private object FrenchStrings : AppStrings {
   override val remindLaterTabTitle = "Plus tard"
   override val remindLaterEmptyTitle = "Rien de sauvegardé pour plus tard"
   override val remindLaterEmptyHint = "Sauvegardez un groupe ou une chaîne pour y revenir plus tard"
+
+  override val publishAutoApprovedToast = "Vérifié par l'IA et publié en direct immédiatement !"
+  override val instantShareTitle = "Partage & Publication IA instantanée"
+  override val instantShareSubtitle = "Partagez un lien pour le vérifier par l'IA et le publier en quelques secondes"
+  override val instantShareButton = "Partage rapide IA"
+  override val aiStepValidatingLink = "Vérification du lien et des doublons..."
+  override val aiStepImportingMeta = "Import du titre, description et couverture..."
+  override val aiStepSafetyAudit = "Analyse de sécurité IA..."
+  override val aiStepPublishing = "Publication en direct..."
+  override val autoPublishedSuccessTitle = "Vérifié et publié en direct !"
+  override val autoPublishedOpenPost = "Voir la publication"
+  override val autoPublishedEditFull = "Ouvrir l'éditeur complet"
+  override val duplicateFoundNotice = "Ce lien est déjà publié dans l'application"
+  override val openExistingPost = "Ouvrir l'existant"
+  override val queuedForReviewNotice = "L'IA a envoyé cette publication en attente de modération :"
+  override val sortTopRated = "Mieux notés"
+  override val verifiedOnlyFilter = "Vérifiés"
+  override val dailySpotlightTitle = "Sélection IA du jour"
+  override val quickStatsGroups = "Groupes"
+  override val quickStatsChannels = "Chaînes"
+  override val quickStatsVerified = "Vérifiés"
+  override val copyFormattedInvite = "Copier l'invitation"
+  override val formattedInviteCopiedToast = "Carte d'invitation copiée !"
+  override val achievementsTitle = "Badges et succès"
+  override val badgeFirstPost = "1re publication"
+  override val badgeReviewer = "Critique actif"
+  override val badgeGuardian = "Gardien"
+  override val badgeExplorer = "Ambassadeur"
 }

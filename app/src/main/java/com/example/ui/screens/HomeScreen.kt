@@ -34,16 +34,21 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,6 +61,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -92,6 +99,8 @@ import com.example.R
 import com.example.data.remote.DuplicateReportException
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
+import com.example.i18n.CommunityStrings
+import com.example.i18n.communityStringsFor
 import com.example.model.AiDiscoveryMatch
 import com.example.model.AiSmartSearchResult
 import com.example.model.AsyncState
@@ -104,6 +113,7 @@ import com.example.model.PlatformFilter
 import com.example.model.PostTypeFilter
 import com.example.model.ReportReason
 import com.example.model.SortOption
+import com.example.model.SyncStatusState
 import com.example.model.UserPreferences
 import com.example.model.formatPostCount
 import com.example.ui.components.CategoryIcon3D
@@ -130,6 +140,7 @@ import com.example.ui.theme.NeonBlueEnd
 import com.example.ui.theme.NeonBlueStart
 import com.example.ui.theme.PurpleAccentEnd
 import com.example.ui.theme.PurpleAccentStart
+import com.example.ui.theme.WhatsAppGreen
 import com.example.util.MediaAndQrUtils
 import kotlinx.coroutines.launch
 
@@ -153,6 +164,9 @@ fun HomeScreen(
   selectedLanguageFilter: String,
   selectedCountryFilter: String,
   sortOption: SortOption,
+  verifiedOnly: Boolean = false,
+  quickStats: Triple<Int, Int, Int> = Triple(0, 0, 0),
+  dailySpotlightGroup: GroupItem? = null,
   hasMoreGroups: Boolean,
   isOffline: Boolean,
   unreadAlertCount: Int,
@@ -175,6 +189,8 @@ fun HomeScreen(
   onLanguageFilterSelected: (String) -> Unit,
   onCountryFilterSelected: (String) -> Unit,
   onSortOptionSelected: (SortOption) -> Unit,
+  onToggleVerifiedOnly: (Boolean) -> Unit = {},
+  onOpenInstantShare: () -> Unit = {},
   onResetFilters: () -> Unit,
   onLoadMore: () -> Unit,
   onRetry: () -> Unit,
@@ -194,6 +210,14 @@ fun HomeScreen(
   onGroupClick: (GroupItem) -> Unit,
   onToggleFavorite: (GroupItem) -> Unit,
   onShowMessage: (String) -> Unit = {},
+  cStrings: CommunityStrings = communityStringsFor(language),
+  manualOfflineMode: Boolean = false,
+  syncStatus: SyncStatusState = SyncStatusState(),
+  localSpacesCount: Int = 0,
+  onOpenCommunityHubs: () -> Unit = {},
+  onOpenNearby: () -> Unit = {},
+  onToggleManualOffline: (Boolean) -> Unit = {},
+  onSyncNow: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val colors = LocalGroupHubColors.current
@@ -223,7 +247,7 @@ fun HomeScreen(
   val topLevelCategories = remember(categories) { categories.filter { it.parentId.isBlank() } }
   val activeCategory = selectedCategoryId?.let { categoryMap[it] }
   val hasActiveAdvancedFilter =
-    selectedLanguageFilter != "ALL" || selectedCountryFilter != "ALL" || sortOption != SortOption.NEWEST
+    selectedLanguageFilter != "ALL" || selectedCountryFilter != "ALL" || sortOption != SortOption.NEWEST || verifiedOnly
 
   fun runSmartSearch(queryText: String) {
     if (queryText.isBlank() || isSmartSearching) return
@@ -392,7 +416,110 @@ fun HomeScreen(
 
       if (isOffline) {
         Spacer(modifier = Modifier.height(8.dp))
-        OfflineBanner(text = strings.offlineBannerText)
+        OfflineBanner(
+          text =
+            if (manualOfflineMode) "${cStrings.offlineModeLabel} · ${cStrings.offlineReadyNoErrorTitle}"
+            else strings.offlineBannerText,
+        )
+      }
+
+      Spacer(modifier = Modifier.height(8.dp))
+
+      // Quick Workspace Bar: Channels & Groups Hub + Nearby + Offline/Sync Control
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Row(
+          modifier =
+            Modifier
+              .weight(1f)
+              .height(48.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .background(
+                Brush.horizontalGradient(
+                  listOf(NeonBlueStart.copy(alpha = 0.22f), PurpleAccentStart.copy(alpha = 0.22f))
+                )
+              )
+              .border(1.dp, NeonBlueEnd.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+              .clickable(onClick = onOpenCommunityHubs)
+              .padding(horizontal = 12.dp)
+              .testTag("home_open_hubs_button"),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(Icons.Rounded.Campaign, null, tint = NeonBlueEnd, modifier = Modifier.size(19.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = cStrings.hubsTitle,
+              color = colors.textPrimary,
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text =
+                if (syncStatus.pendingCount > 0) "${syncStatus.pendingCount} ${cStrings.pendingSyncLabel}"
+                else if (localSpacesCount > 0) "$localSpacesCount · ${cStrings.localOnlyLabel}"
+                else cStrings.hubsSubtitle,
+              color = colors.textSecondary,
+              style = MaterialTheme.typography.labelSmall,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+
+        Row(
+          modifier =
+            Modifier
+              .height(48.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .background(colors.chipInactiveBg)
+              .border(1.dp, PurpleAccentEnd.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+              .clickable(onClick = onOpenNearby)
+              .padding(horizontal = 12.dp)
+              .testTag("home_open_nearby_button"),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(Icons.Rounded.Bolt, cStrings.nearbyTitle, tint = PurpleAccentEnd, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(5.dp))
+          Text(
+            text = if (language == AppLanguage.ARABIC) "قريب" else "Nearby",
+            color = colors.textPrimary,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+
+        Box(
+          modifier =
+            Modifier
+              .height(48.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .background(if (isOffline) CrownGold.copy(alpha = 0.2f) else WhatsAppGreen.copy(alpha = 0.16f))
+              .border(
+                1.dp,
+                if (isOffline) CrownGold.copy(alpha = 0.55f) else WhatsAppGreen.copy(alpha = 0.55f),
+                RoundedCornerShape(14.dp),
+              )
+              .clickable {
+                if (isOffline && !manualOfflineMode) onSyncNow()
+                else onToggleManualOffline(!manualOfflineMode)
+              }
+              .padding(horizontal = 10.dp)
+              .testTag("home_offline_toggle_pill"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = if (isOffline) cStrings.offlineModeLabel else cStrings.onlineModeLabel,
+            color = if (isOffline) CrownGold else WhatsAppGreen,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.ExtraBold,
+          )
+        }
       }
 
       Spacer(modifier = Modifier.height(10.dp))
@@ -813,6 +940,14 @@ fun HomeScreen(
               )
             }
           }
+          if (verifiedOnly) {
+            item {
+              RemovableFilterTag(
+                text = strings.verifiedOnlyFilter,
+                onClick = { onToggleVerifiedOnly(false) },
+              )
+            }
+          }
         }
       }
 
@@ -829,13 +964,46 @@ fun HomeScreen(
           }
 
           is AsyncState.Error -> {
-            Box(modifier = Modifier.fillMaxSize().padding(top = 24.dp)) {
-              ErrorStateCard(
-                title = strings.errorTitle,
-                message = groupsState.message,
-                retryLabel = strings.retryButton,
-                onRetry = onRetry,
-              )
+            if (isOffline) {
+              Box(modifier = Modifier.fillMaxSize().padding(top = 18.dp)) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                  Column(
+                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    Text(
+                      text = cStrings.offlineReadyNoErrorTitle,
+                      color = colors.textPrimary,
+                      style = MaterialTheme.typography.titleMedium,
+                      fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                      text = cStrings.offlineReadyNoErrorHint,
+                      color = colors.textSecondary,
+                      style = MaterialTheme.typography.bodySmall,
+                      textAlign = TextAlign.Center,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                      Button(onClick = onOpenCommunityHubs) {
+                        Text(cStrings.hubsTitle)
+                      }
+                      OutlinedButton(onClick = onOpenNearby) {
+                        Text(cStrings.nearbyTitle)
+                      }
+                    }
+                  }
+                }
+              }
+            } else {
+              Box(modifier = Modifier.fillMaxSize().padding(top = 24.dp)) {
+                ErrorStateCard(
+                  title = strings.errorTitle,
+                  message = groupsState.message,
+                  retryLabel = strings.retryButton,
+                  onRetry = onRetry,
+                )
+              }
             }
           }
 
@@ -848,7 +1016,8 @@ fun HomeScreen(
                 selectedCategoryId == null &&
                 selectedTagFilter == null &&
                 selectedLanguageFilter == "ALL" &&
-                selectedCountryFilter == "ALL"
+                selectedCountryFilter == "ALL" &&
+                !verifiedOnly
 
             LazyColumn(
               modifier = Modifier.fillMaxSize().testTag("home_groups_list"),
@@ -914,62 +1083,239 @@ fun HomeScreen(
                 }
               }
 
-              // Quick Discovery Bar: Feeling Lucky + AI Assistant / Smart Search
+              // Live Quick Stats & Verified-Only Filter Strip
+              if (quickStats.first + quickStats.second > 0) {
+                item {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    QuickStatPill(
+                      icon = Icons.Rounded.Groups,
+                      count = quickStats.first,
+                      label = strings.quickStatsGroups,
+                      accent = NeonBlueEnd,
+                      selected = postTypeFilter == PostTypeFilter.GROUPS,
+                      onClick = {
+                        onPostTypeFilterSelected(
+                          if (postTypeFilter == PostTypeFilter.GROUPS) PostTypeFilter.ALL else PostTypeFilter.GROUPS
+                        )
+                      },
+                      modifier = Modifier.weight(1f).testTag("home_stat_groups"),
+                    )
+                    QuickStatPill(
+                      icon = Icons.Rounded.Campaign,
+                      count = quickStats.second,
+                      label = strings.quickStatsChannels,
+                      accent = PurpleAccentEnd,
+                      selected = postTypeFilter == PostTypeFilter.CHANNELS,
+                      onClick = {
+                        onPostTypeFilterSelected(
+                          if (postTypeFilter == PostTypeFilter.CHANNELS) PostTypeFilter.ALL else PostTypeFilter.CHANNELS
+                        )
+                      },
+                      modifier = Modifier.weight(1f).testTag("home_stat_channels"),
+                    )
+                    QuickStatPill(
+                      icon = Icons.Rounded.VerifiedUser,
+                      count = quickStats.third,
+                      label = strings.quickStatsVerified,
+                      accent = WhatsAppGreen,
+                      selected = verifiedOnly,
+                      onClick = { onToggleVerifiedOnly(!verifiedOnly) },
+                      modifier = Modifier.weight(1f).testTag("home_stat_verified"),
+                    )
+                  }
+                }
+              }
+
+              // Quick Discovery Bar + AI Instant Auto-Share CTA
               item {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    Box(
+                      modifier =
+                        Modifier
+                          .weight(1f)
+                          .height(48.dp)
+                          .clip(RoundedCornerShape(14.dp))
+                          .background(Brush.horizontalGradient(listOf(Color(0xFF1E293B), Color(0xFF312E81))))
+                          .border(1.dp, NeonBlueEnd.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                          .clickable(onClick = onRandomDiscovery)
+                          .padding(horizontal = 10.dp)
+                          .testTag("home_random_discovery_button"),
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Casino, null, tint = CrownGold, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                          text = strings.randomDiscoveryButton,
+                          color = Color.White,
+                          style = MaterialTheme.typography.labelMedium,
+                          fontWeight = FontWeight.Bold,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
+                    }
+
+                    Box(
+                      modifier =
+                        Modifier
+                          .weight(1f)
+                          .height(48.dp)
+                          .clip(RoundedCornerShape(14.dp))
+                          .background(Brush.horizontalGradient(listOf(NeonBlueStart, PurpleAccentEnd)))
+                          .clickable { showAiSheet = true }
+                          .padding(horizontal = 10.dp)
+                          .testTag("home_ai_assistant_inline_button"),
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                          text = strings.aiAssistantTitle,
+                          color = Color.White,
+                          style = MaterialTheme.typography.labelMedium,
+                          fontWeight = FontWeight.Bold,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
+                    }
+                  }
+
+                  // AI Quick Share CTA Banner
                   Box(
                     modifier =
                       Modifier
-                        .weight(1f)
-                        .height(44.dp)
+                        .fillMaxWidth()
+                        .height(48.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Brush.horizontalGradient(listOf(Color(0xFF1E293B), Color(0xFF312E81))))
-                        .border(1.dp, NeonBlueEnd.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                        .clickable(onClick = onRandomDiscovery)
-                        .padding(horizontal = 10.dp)
-                        .testTag("home_random_discovery_button"),
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF0E7490), NeonBlueStart, PurpleAccentStart)))
+                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                        .clickable {
+                          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                          onOpenInstantShare()
+                        }
+                        .padding(horizontal = 14.dp)
+                        .testTag("home_instant_share_button"),
                     contentAlignment = Alignment.Center,
                   ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                      Icon(Icons.Rounded.Casino, null, tint = CrownGold, modifier = Modifier.size(18.dp))
-                      Spacer(modifier = Modifier.width(6.dp))
+                      Icon(Icons.Rounded.Bolt, null, tint = CrownGold, modifier = Modifier.size(20.dp))
+                      Spacer(modifier = Modifier.width(8.dp))
                       Text(
-                        text = strings.randomDiscoveryButton,
+                        text = strings.instantShareTitle,
                         color = Color.White,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                       )
                     }
                   }
+                }
+              }
 
-                  Box(
+              // AI Daily Spotlight Card
+              if (isUnfilteredBrowse && dailySpotlightGroup != null) {
+                item {
+                  val spotlightCat = categoryMap[dailySpotlightGroup.categoryId]
+                  val spotlightIconKey =
+                    dailySpotlightGroup.customIconKey.ifBlank { spotlightCat?.iconKey ?: dailySpotlightGroup.categoryId }
+                  PressableScaleBox(
+                    onClick = { onGroupClick(dailySpotlightGroup) },
                     modifier =
                       Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Brush.horizontalGradient(listOf(NeonBlueStart, PurpleAccentEnd)))
-                        .clickable { showAiSheet = true }
-                        .padding(horizontal = 10.dp)
-                        .testTag("home_ai_assistant_inline_button"),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF172554), Color(0xFF3B1D73))))
+                        .border(
+                          1.dp,
+                          Brush.horizontalGradient(listOf(CrownGold.copy(alpha = 0.65f), NeonBlueEnd.copy(alpha = 0.65f))),
+                          RoundedCornerShape(20.dp),
+                        )
+                        .testTag("home_daily_spotlight_card"),
                   ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                      Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                      Spacer(modifier = Modifier.width(6.dp))
-                      Text(
-                        text = strings.aiAssistantTitle,
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                      )
+                    Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                      ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                          Icon(Icons.Rounded.AutoAwesome, null, tint = CrownGold, modifier = Modifier.size(18.dp))
+                          Spacer(modifier = Modifier.width(6.dp))
+                          Text(
+                            text = strings.dailySpotlightTitle,
+                            color = CrownGold,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                          )
+                        }
+                        if (dailySpotlightGroup.ratingCount > 0) {
+                          Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Star, null, tint = CrownGold, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                              text = String.format(java.util.Locale.US, "%.1f", dailySpotlightGroup.ratingAverage),
+                              color = Color.White,
+                              style = MaterialTheme.typography.labelMedium,
+                              fontWeight = FontWeight.Bold,
+                            )
+                          }
+                        }
+                      }
+                      Spacer(modifier = Modifier.height(10.dp))
+                      Row(verticalAlignment = Alignment.CenterVertically) {
+                        GroupAvatarArt(iconKey = spotlightIconKey, imageUrl = dailySpotlightGroup.effectiveCoverUrl, size = 50.dp)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                          Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                              text = dailySpotlightGroup.name,
+                              color = Color.White,
+                              style = MaterialTheme.typography.titleMedium,
+                              fontWeight = FontWeight.Bold,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis,
+                              modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (dailySpotlightGroup.isVerified) {
+                              Spacer(modifier = Modifier.width(5.dp))
+                              VerifiedBadgeIcon(size = 16.dp)
+                            }
+                          }
+                          Spacer(modifier = Modifier.height(3.dp))
+                          Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                          ) {
+                            PostTypeBadgePill(type = dailySpotlightGroup.type, strings = strings)
+                            Text(
+                              text = formatPostCount(dailySpotlightGroup.memberCount, dailySpotlightGroup.type, language, strings),
+                              color = Color(0xFFCBD5E1),
+                              style = MaterialTheme.typography.labelSmall,
+                            )
+                          }
+                        }
+                      }
+                      if (dailySpotlightGroup.shortDescription.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                          text = dailySpotlightGroup.shortDescription,
+                          color = Color(0xFFE2E8F0),
+                          style = MaterialTheme.typography.bodySmall,
+                          maxLines = 2,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
                     }
                   }
                 }
@@ -1391,16 +1737,55 @@ fun HomeScreen(
 
         Text(strings.sortLabel, style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
         Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-          SortOption.entries.forEach { option ->
-            val selected = sortOption == option
-            SheetChoiceChip(
-              label = option.localizedLabel(strings),
-              selected = selected,
-              onClick = { onSortOptionSelected(option) },
-              modifier = Modifier.weight(1f),
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          SortOption.entries.chunked(2).forEach { rowOptions ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+              rowOptions.forEach { option ->
+                val selected = sortOption == option
+                SheetChoiceChip(
+                  label = option.localizedLabel(strings),
+                  selected = selected,
+                  onClick = { onSortOptionSelected(option) },
+                  modifier = Modifier.weight(1f),
+                )
+              }
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(14.dp))
+              .background(colors.chipInactiveBg)
+              .border(1.dp, if (verifiedOnly) WhatsAppGreen else colors.cardBorder, RoundedCornerShape(14.dp))
+              .clickable { onToggleVerifiedOnly(!verifiedOnly) }
+              .padding(horizontal = 14.dp, vertical = 10.dp)
+              .testTag("filter_verified_only_row"),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.VerifiedUser, null, tint = WhatsAppGreen, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = strings.verifiedOnlyFilter,
+              color = colors.textPrimary,
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
             )
           }
+          Switch(
+            checked = verifiedOnly,
+            onCheckedChange = onToggleVerifiedOnly,
+            colors =
+              SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = WhatsAppGreen,
+              ),
+          )
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -1797,5 +2182,42 @@ private fun PlatformChip(
         overflow = TextOverflow.Ellipsis,
       )
     }
+  }
+}
+
+@Composable
+private fun QuickStatPill(
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  count: Int,
+  label: String,
+  accent: Color,
+  selected: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val colors = LocalGroupHubColors.current
+  val shape = RoundedCornerShape(14.dp)
+  Row(
+    modifier =
+      modifier
+        .height(48.dp)
+        .clip(shape)
+        .background(if (selected) accent.copy(alpha = 0.22f) else colors.chipInactiveBg)
+        .border(1.dp, if (selected) accent else colors.cardBorder, shape)
+        .clickable(onClick = onClick)
+        .padding(horizontal = 10.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.Center,
+  ) {
+    Icon(icon, null, tint = accent, modifier = Modifier.size(16.dp))
+    Spacer(modifier = Modifier.width(6.dp))
+    Text(
+      text = "$count $label",
+      color = if (selected) colors.textPrimary else colors.textSecondary,
+      style = MaterialTheme.typography.labelMedium,
+      fontWeight = FontWeight.Bold,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
   }
 }

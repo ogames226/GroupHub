@@ -451,6 +451,32 @@ object MediaAndQrUtils {
     return null
   }
 
+  fun extractInviteFromSharedText(rawText: String?, subjectHint: String? = null): com.example.model.SharedLinkPayload? {
+    val combined = "${subjectHint.orEmpty()} ${rawText.orEmpty()}".trim()
+    if (combined.isEmpty()) return null
+    val pattern = Regex(
+      """((https?://)?(chat\.whatsapp\.com|whatsapp\.com/channel|t\.me)/[A-Za-z0-9_+/?=&.%-]+)""",
+      RegexOption.IGNORE_CASE,
+    )
+    val match = pattern.find(combined) ?: return null
+    var rawUrl = match.value.trimEnd('.', ',', ';', ')', ']', '!', '?', '"', '\'')
+    if (!rawUrl.startsWith("http://", ignoreCase = true) && !rawUrl.startsWith("https://", ignoreCase = true)) {
+      rawUrl = "https://$rawUrl"
+    } else if (rawUrl.startsWith("http://", ignoreCase = true)) {
+      rawUrl = "https://" + rawUrl.removePrefix("http://")
+    }
+    val remaining =
+      combined
+        .replace(match.value, " ")
+        .replace(Regex("\\s+"), " ")
+        .trim(' ', '-', ':', '|', '"', '\'', '«', '»')
+        .take(80)
+    return com.example.model.SharedLinkPayload(
+      inviteUrl = rawUrl,
+      suggestedTitle = remaining,
+    )
+  }
+
   suspend fun decodeQrFromUri(context: Context, uri: Uri): String? =
     withContext(Dispatchers.IO) {
       runCatching {

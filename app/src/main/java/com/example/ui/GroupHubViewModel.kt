@@ -8,12 +8,17 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.GroupHubAiEngine
+import com.example.data.CommunityRepository
 import com.example.data.GroupRepository
 import com.example.data.local.AppDatabase
+import com.example.data.local.LocalMediaStorage
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.remote.FirebaseGroupRepository
+import com.example.data.remote.FirebaseSpaceSyncDataSource
 import com.example.data.remote.PagedGroupsSnapshot
+import com.example.data.sync.SmartSyncEngine
 import com.example.i18n.AppLanguage
+import com.example.model.ActivityLogItem
 import com.example.model.AdminDashboardStats
 import com.example.model.AiAutofillResult
 import com.example.model.AiDiscoveryMatch
@@ -23,8 +28,12 @@ import com.example.model.AiToneOption
 import com.example.model.AnnouncementItem
 import com.example.model.AsyncState
 import com.example.model.AuthState
+import com.example.model.AutoPublishOutcome
 import com.example.model.CategoryItem
 import com.example.model.CategorySuggestion
+import com.example.model.ChannelPost
+import com.example.model.CommunitySpace
+import com.example.model.GroupChatMessage
 import com.example.model.GroupItem
 import com.example.model.GroupPlatform
 import com.example.model.GroupReport
@@ -33,16 +42,30 @@ import com.example.model.GroupReviewReport
 import com.example.model.GroupStatus
 import com.example.model.GroupedPostReports
 import com.example.model.LinkImportResult
+import com.example.model.MediaValidationPolicy
+import com.example.model.MemberRole
+import com.example.model.MessageType
+import com.example.model.NearbyPacket
+import com.example.model.NearbyPeerDevice
+import com.example.model.NearbySessionState
 import com.example.model.NotificationMode
 import com.example.model.NotificationTone
 import com.example.model.PlatformFilter
+import com.example.model.PostMediaType
 import com.example.model.PostType
 import com.example.model.PostTypeFilter
 import com.example.model.PublishDraft
 import com.example.model.ReportReason
 import com.example.model.SortOption
+import com.example.model.SpaceKind
+import com.example.model.SpaceMember
+import com.example.model.SpaceVisibility
+import com.example.model.SubmitGroupResult
+import com.example.model.SyncStatusState
 import com.example.model.UserPreferences
+import com.example.nearby.NearbyCommManager
 import com.example.util.MediaAndQrUtils
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -67,8 +90,20 @@ import org.json.JSONObject
 class GroupHubViewModel(application: Application) : AndroidViewModel(application) {
   private val database = AppDatabase.getInstance(application)
   private val localRepository = GroupRepository(database.groupDao())
+  private val localMediaStorage = LocalMediaStorage(application)
+  private val communityRepository = CommunityRepository(database.communityDao(), localMediaStorage)
   private val prefsRepository = UserPreferencesRepository(application)
   private val firebaseRepository = FirebaseGroupRepository()
+  private val spaceSyncRemote = FirebaseSpaceSyncDataSource()
+  private val syncEngine =
+    SmartSyncEngine(
+      context = application,
+      dao = database.communityDao(),
+      remote = spaceSyncRemote,
+      prefsRepository = prefsRepository,
+      scope = viewModelScope,
+    )
+  private val nearbyManager = NearbyCommManager(application, viewModelScope)
   private val aiEngine = GroupHubAiEngine()
 
   private val _searchQuery = MutableStateFlow("")
@@ -95,6 +130,12 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
 
   private val _sortOption = MutableStateFlow(SortOption.NEWEST)
   val sortOption: StateFlow<SortOption> = _sortOption
+
+  private val _verifiedOnlyFilter = MutableStateFlow(false)
+  val verifiedOnlyFilter: StateFlow<Boolean> = _verifiedOnlyFilter
+
+  private val _autoPublishStep = MutableStateFlow(0)
+  val autoPublishStep: StateFlow<Int> = _autoPublishStep
 
   private val _pageLimit = MutableStateFlow(20)
   private val _retryTrigger = MutableStateFlow(0)
@@ -202,16 +243,92 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val isOfflineMode: StateFlow<Boolean> =
-    publicGroupsPagedState
-      .map { state ->
-        val cached = (state as? AsyncState.Success)?.data?.isFromCache == true
-        cached || !isNetworkConnected()
+    combine(preferences, syncEngine.isDeviceConnected, publicGroupsPagedState) { prefs, connected, state ->
+      val cached = (state as? AsyncState.Success)?.data?.isFromCache == true
+      prefs.manualOfflineMode || !connected || (cached && !connected)
+    }.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = false,
+    )
+
+  val communitySpaces: StateFlow<List<CommunitySpace>> =
+    communityRepository.allSpaces.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = emptyList(),
+    )
+
+  val savedOfflinePosts: StateFlow<List<ChannelPost>> =
+    communityRepository.savedOfflinePosts.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = emptyList(),
+    )
+
+  val recentCommunityActivity: StateFlow<List<ActivityLogItem>> =
+    communityRepository.recentActivity.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = emptyList(),
+    )
+
+  val syncStatus: StateFlow<SyncStatusState> = syncEngine.syncStatus
+
+  private val _communitySearchQuery = MutableStateFlow("")
+  val communitySearchQuery: StateFlow<String> = _communitySearchQuery
+
+  val matchedCommunityPosts: StateFlow<List<ChannelPost>> =
+    _communitySearchQuery
+      .debounce(220L)
+      .flatMapLatest { q ->
+        if (q.isBlank()) flowOf(emptyList()) else communityRepository.searchAllPosts(q)
       }
-      .stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = false,
-      )
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val matchedCommunityMessages: StateFlow<List<GroupChatMessage>> =
+    _communitySearchQuery
+      .debounce(220L)
+      .flatMapLatest { q ->
+        if (q.isBlank()) flowOf(emptyList()) else communityRepository.searchAllMessages(q)
+      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val nearbySessionState: StateFlow<NearbySessionState> = nearbyManager.sessionState
+  val discoveredNearbyPeers: StateFlow<List<NearbyPeerDevice>> = nearbyManager.discoveredPeers
+
+  private val _hasNearbyBluetoothPerm = MutableStateFlow(nearbyManager.hasBluetoothPermission())
+  val hasNearbyBluetoothPerm: StateFlow<Boolean> = _hasNearbyBluetoothPerm
+
+  private val _hasNearbyWifiPerm = MutableStateFlow(nearbyManager.hasWifiDirectPermission())
+  val hasNearbyWifiPerm: StateFlow<Boolean> = _hasNearbyWifiPerm
+
+  init {
+    viewModelScope.launch(Dispatchers.IO) {
+      nearbyManager.incomingPackets.collect { packet ->
+        val attachment =
+          if (!packet.fileBase64.isNullOrBlank() && !packet.fileName.isNullOrBlank()) {
+            val decoded = runCatching {
+              android.util.Base64.decode(packet.fileBase64, android.util.Base64.DEFAULT)
+            }.getOrNull()
+            if (decoded != null && decoded.size <= MediaValidationPolicy.MAX_NEARBY_FILE_BYTES) {
+              localMediaStorage.saveRawBytes(
+                bytes = decoded,
+                fileName = packet.fileName,
+                mimeType = packet.mimeType ?: "application/octet-stream",
+                spaceId = packet.targetSpaceId,
+                ownerRecordId = packet.packetId,
+              ).getOrNull()
+            } else {
+              null
+            }
+          } else {
+            null
+          }
+        communityRepository.ingestNearbyPacket(packet, attachment)
+      }
+    }
+  }
 
   val hasMoreGroups: StateFlow<Boolean> =
     publicGroupsPagedState
@@ -310,6 +427,34 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
         .map { it.copy(isFavorite = it.id in favIds) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+  val homeQuickStats: StateFlow<Triple<Int, Int, Int>> =
+    publicGroupsPagedState
+      .map { state ->
+        val items = (state as? AsyncState.Success)?.data?.groups.orEmpty()
+        Triple(
+          items.count { it.type == PostType.GROUP },
+          items.count { it.type == PostType.CHANNEL },
+          items.count { it.isVerified },
+        )
+      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Triple(0, 0, 0))
+
+  val dailySpotlightGroup: StateFlow<GroupItem?> =
+    combine(featuredGroups, publicGroupsPagedState, favoriteIds) { featured, paged, favIds ->
+      val publicList = (paged as? AsyncState.Success)?.data?.groups.orEmpty()
+      val pool =
+        (featured + publicList.filter { it.isVerified || it.ratingAverage >= 4.0 })
+          .distinctBy { it.id }
+          .ifEmpty { publicList }
+      if (pool.isEmpty()) {
+        null
+      } else {
+        val daySeed = (System.currentTimeMillis() / (24L * 60L * 60L * 1000L)).toInt()
+        val chosen = pool[kotlin.math.abs(daySeed) % pool.size]
+        chosen.copy(isFavorite = chosen.id in favIds)
+      }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
   val filteredGroupsState: StateFlow<AsyncState<List<GroupItem>>> =
     combine(
       publicGroupsPagedState,
@@ -326,14 +471,16 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
           _selectedCountryFilter,
           _selectedTagFilter,
           _postTypeFilter,
-        ) { l, c, t, typeF ->
-          listOf(l, c, t ?: "", typeF.name)
+          _verifiedOnlyFilter,
+        ) { l, c, t, typeF, verOnly ->
+          listOf(l, c, t ?: "", typeF.name, verOnly.toString())
         }
       ) { (pagedState, favIds, filters), extra ->
         val langFilter = extra[0]
         val countryFilter = extra[1]
         val tagFilter = extra[2].ifEmpty { null }
         val typeFilter = PostTypeFilter.valueOf(extra[3])
+        val verifiedOnly = extra[4] == "true"
         val childIds =
           if (filters.third != null) {
             publicCategories.value.filter { it.parentId == filters.third }.map { it.id }.toSet()
@@ -368,12 +515,13 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
                   val matchLang = langFilter == "ALL" || group.groupLanguage.equals(langFilter, ignoreCase = true)
                   val matchCountry = countryFilter == "ALL" || group.country.equals(countryFilter, ignoreCase = true)
                   val matchTag = tagFilter == null || group.tags.any { it.equals(tagFilter, ignoreCase = true) }
+                  val matchVerified = !verifiedOnly || group.isVerified
                   val matchQuery =
                     q.isEmpty() ||
                       group.name.lowercase().contains(q) ||
                       group.shortDescription.lowercase().contains(q) ||
                       group.tags.any { it.lowercase().contains(q) }
-                  matchType && matchPlatform && matchCat && matchLang && matchCountry && matchTag && matchQuery
+                  matchType && matchPlatform && matchCat && matchLang && matchCountry && matchTag && matchVerified && matchQuery
                 }
             AsyncState.Success(items)
           }
@@ -625,6 +773,10 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
     _sortOption.value = sort
   }
 
+  fun setVerifiedOnlyFilter(enabled: Boolean) {
+    _verifiedOnlyFilter.value = enabled
+  }
+
   fun resetAllFilters() {
     _postTypeFilter.value = PostTypeFilter.ALL
     _platformFilter.value = PlatformFilter.ALL
@@ -632,6 +784,7 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
     _selectedTagFilter.value = null
     _selectedLanguageFilter.value = "ALL"
     _selectedCountryFilter.value = "ALL"
+    _verifiedOnlyFilter.value = false
     _sortOption.value = SortOption.NEWEST
   }
 
@@ -958,7 +1111,7 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
     tags: List<String>,
     memberCount: Int,
     customIconKey: String = "",
-  ): Result<String> {
+  ): Result<SubmitGroupResult> {
     val safety =
       runCatching {
         aiEngine.analyzeSafety(
@@ -971,6 +1124,7 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
       }.getOrElse {
         AiSafetyResult(100, "", emptyList(), isLikelySafe = true)
       }
+    val canAutoApprove = safety.isLikelySafe && safety.safetyScore >= 70 && isValidInviteUrl(inviteUrl)
     return firebaseRepository
       .submitUserGroup(
         name = name,
@@ -989,11 +1143,179 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
         customIconKey = customIconKey,
         aiSafetyScore = safety.safetyScore,
         aiSummary = safety.summary,
+        autoApprove = canAutoApprove,
       )
       .onSuccess {
         prefsRepository.incrementSubmissionsCount()
         prefsRepository.clearPublishDraft()
       }
+  }
+
+  /**
+   * 1-Tap AI Auto-Inspect & Publish Pipeline for shared or pasted invite links:
+   * 1) Extract & validate link + duplicate lookup
+   * 2) Import live OG metadata & compressed cover off main thread
+   * 3) AI Autofill + AI Safety audit
+   * 4) Publish immediately (`approved`) when safe, or queue as `pending` if flagged
+   */
+  suspend fun quickAutoPublishLink(
+    rawInput: String,
+    preferredTitle: String = "",
+    preferredType: PostType? = null,
+  ): AutoPublishOutcome {
+    return try {
+      _autoPublishStep.value = 1
+      val extracted = MediaAndQrUtils.extractInviteFromSharedText(rawInput, preferredTitle)
+      val candidateUrl = (extracted?.inviteUrl ?: rawInput.trim())
+      val titleHint = preferredTitle.trim().ifBlank { extracted?.suggestedTitle.orEmpty() }
+
+      if (!isValidInviteUrl(candidateUrl)) {
+        _autoPublishStep.value = 0
+        return AutoPublishOutcome.InvalidOrFailed("Invalid WhatsApp or Telegram invite link")
+      }
+      val normalizedUrl = FirebaseGroupRepository.normalizeInviteUrl(candidateUrl)
+
+      // Check existing public or user-owned post
+      val existingPublic = firebaseRepository.findApprovedGroupByInviteUrl(normalizedUrl)
+      if (existingPublic != null) {
+        _autoPublishStep.value = 0
+        return AutoPublishOutcome.AlreadyExists(existingPublic)
+      }
+      if (firebaseRepository.checkDuplicateInviteUrl(normalizedUrl)) {
+        val localMatch = findGroupByInviteUrl(normalizedUrl)
+        _autoPublishStep.value = 0
+        return if (localMatch != null) {
+          AutoPublishOutcome.AlreadyExists(localMatch)
+        } else {
+          AutoPublishOutcome.InvalidOrFailed("This link is already pending or published")
+        }
+      }
+
+      // Step 2: Import OG metadata + compressed cover
+      _autoPublishStep.value = 2
+      val imported = MediaAndQrUtils.importMetadataFromUrl(normalizedUrl).getOrNull()
+      val urlDetected = FirebaseGroupRepository.detectPostTypeAndPlatform(normalizedUrl)
+      val resolvedPlatform = imported?.detectedPlatform ?: urlDetected?.second ?: GroupPlatform.TELEGRAM
+      val resolvedType = preferredType ?: imported?.detectedType ?: urlDetected?.first ?: PostType.GROUP
+
+      val rawSlugName =
+        normalizedUrl
+          .substringAfter("t.me/", "")
+          .substringAfter("whatsapp.com/channel/", "")
+          .substringAfter("chat.whatsapp.com/", "")
+          .trimStart('+')
+          .substringBefore('?')
+          .replace('_', ' ')
+          .take(40)
+          .let { slug ->
+            if (slug.isBlank() || (resolvedPlatform == GroupPlatform.WHATSAPP && slug.length > 18)) {
+              ""
+            } else {
+              slug.replaceFirstChar { ch -> if (ch.isLowerCase()) ch.uppercase() else ch.toString() }
+            }
+          }
+
+      val resolvedName =
+        listOfNotNull(
+          imported?.title?.trim()?.takeIf { it.length >= 2 },
+          titleHint.takeIf { it.length >= 2 },
+          rawSlugName.takeIf { it.length >= 2 },
+        ).firstOrNull()
+          ?: if (resolvedType == PostType.CHANNEL) "Telegram / WhatsApp Channel" else "Community Group"
+
+      // Step 3: AI Autofill + AI Safety Audit
+      _autoPublishStep.value = 3
+      val cats = publicCategories.value.ifEmpty { FirebaseGroupRepository.DEFAULT_ADMIN_CATEGORIES }
+      val appLang = preferences.value.language
+      val autofill =
+        aiEngine.smartAutoFill(
+          name = resolvedName,
+          inviteUrl = normalizedUrl,
+          categories = cats,
+          appLanguage = appLang,
+          preferredType = resolvedType,
+        )
+      val shortDesc =
+        imported?.description?.trim()?.take(240)?.takeIf { it.length >= 12 }
+          ?: autofill.shortDescription
+      val fullDesc =
+        buildString {
+          val importedDesc = imported?.description?.trim().orEmpty()
+          if (importedDesc.isNotBlank()) {
+            append(importedDesc)
+            if (!autofill.fullDescription.contains(importedDesc, ignoreCase = true)) {
+              append("\n\n")
+              append(autofill.fullDescription)
+            }
+          } else {
+            append(autofill.fullDescription)
+          }
+        }.take(1900)
+
+      val safety =
+        aiEngine.analyzeSafety(
+          name = resolvedName,
+          shortDescription = shortDesc,
+          fullDescription = fullDesc,
+          inviteUrl = normalizedUrl,
+          appLanguage = appLang,
+        )
+
+      // Step 4: Publish immediately if AI approves, otherwise queue for moderation
+      _autoPublishStep.value = 4
+      val canAutoApprove = safety.isLikelySafe && safety.safetyScore >= 70
+      val submitRes =
+        firebaseRepository.submitUserGroup(
+          name = resolvedName.take(100),
+          shortDescription = shortDesc.take(240),
+          fullDescription = fullDesc,
+          postType = resolvedType,
+          platform = resolvedPlatform,
+          categoryId = autofill.categoryId,
+          inviteUrl = normalizedUrl,
+          coverData = imported?.coverData,
+          coverUrl = imported?.imageUrl?.takeIf { imported.coverData.isNullOrBlank() },
+          groupLanguage = autofill.detectedLanguage,
+          country = "INTL",
+          tags = autofill.tags.take(3),
+          memberCount = 0,
+          customIconKey = autofill.iconKey,
+          aiSafetyScore = safety.safetyScore,
+          aiSummary = safety.summary,
+          autoApprove = canAutoApprove,
+        )
+      _autoPublishStep.value = 0
+
+      submitRes.fold(
+        onSuccess = { res ->
+          prefsRepository.incrementSubmissionsCount()
+          if (res.autoApproved) {
+            AutoPublishOutcome.PublishedImmediately(
+              groupId = res.groupId,
+              name = resolvedName,
+              postType = resolvedType,
+              platform = resolvedPlatform,
+              safetyScore = res.safetyScore,
+              categoryId = autofill.categoryId,
+              shortDescription = shortDesc,
+            )
+          } else {
+            AutoPublishOutcome.QueuedForReview(
+              groupId = res.groupId,
+              name = resolvedName,
+              safetyScore = res.safetyScore,
+              warnings = safety.warnings,
+            )
+          }
+        },
+        onFailure = { err ->
+          AutoPublishOutcome.InvalidOrFailed(err.localizedMessage ?: "Failed to publish link")
+        },
+      )
+    } catch (e: Exception) {
+      _autoPublishStep.value = 0
+      AutoPublishOutcome.InvalidOrFailed(e.localizedMessage ?: "Error processing invite link")
+    }
   }
 
   suspend fun updateMyPost(
@@ -1242,6 +1564,323 @@ class GroupHubViewModel(application: Application) : AndroidViewModel(application
 
   fun adminDeleteAnnouncement(id: String) {
     viewModelScope.launch { firebaseRepository.adminDeleteAnnouncement(id) }
+  }
+
+  fun onCommunitySearchQueryChanged(query: String) {
+    _communitySearchQuery.value = query
+  }
+
+  fun setManualOfflineMode(enabled: Boolean) {
+    viewModelScope.launch {
+      prefsRepository.setManualOfflineMode(enabled)
+      if (!enabled && isNetworkConnected()) {
+        syncEngine.syncNow(force = true)
+      }
+    }
+  }
+
+  fun syncCommunityNow() {
+    viewModelScope.launch(Dispatchers.IO) {
+      syncEngine.syncNow(force = true)
+    }
+  }
+
+  fun observeCommunitySpace(spaceId: String): Flow<CommunitySpace?> =
+    communityRepository.observeSpace(spaceId)
+
+  fun observeChannelPosts(spaceId: String, query: String, limit: Int): Flow<List<ChannelPost>> =
+    communityRepository.observePosts(spaceId, query, limit)
+
+  fun observeGroupMessages(spaceId: String, query: String, limit: Int): Flow<List<GroupChatMessage>> =
+    communityRepository.observeMessages(spaceId, query, limit)
+
+  fun observeSpaceMembers(spaceId: String): Flow<List<SpaceMember>> =
+    communityRepository.observeMembers(spaceId)
+
+  suspend fun createCommunitySpace(
+    name: String,
+    description: String,
+    kind: SpaceKind,
+    visibility: SpaceVisibility,
+    categoryId: String,
+    isLocalOnly: Boolean,
+    avatarUri: Uri?,
+    coverUri: Uri?,
+  ): Result<CommunitySpace> {
+    val uid = currentCommunityUserId()
+    val displayName = preferences.value.localDisplayName.ifBlank { authState.value.email ?: "Member" }
+    val spaceTempId = UUID.randomUUID().toString()
+    val avatarPath =
+      avatarUri?.let { localMediaStorage.saveImageUri(it, spaceTempId, "avatar_$spaceTempId", 480).getOrNull()?.localPath }
+    val coverPath =
+      coverUri?.let { localMediaStorage.saveImageUri(it, spaceTempId, "cover_$spaceTempId", 1080).getOrNull()?.localPath }
+    val res =
+      communityRepository.createSpace(
+        name = name,
+        description = description,
+        kind = kind,
+        visibility = visibility,
+        categoryId = categoryId,
+        isLocalOnly = isLocalOnly,
+        ownerId = uid,
+        ownerName = displayName,
+        avatarPath = avatarPath,
+        coverPath = coverPath,
+      )
+    if (res.isSuccess && !isLocalOnly && !preferences.value.manualOfflineMode) {
+      syncCommunityNow()
+    }
+    return res
+  }
+
+  suspend fun joinSpaceByInviteCode(code: String): Result<CommunitySpace> {
+    val uid = spaceSyncRemote.ensureUid()
+    val displayName = preferences.value.localDisplayName.ifBlank { authState.value.email ?: "Member" }
+    val res = spaceSyncRemote.joinSpaceByInviteCode(code, uid, displayName)
+    res.onSuccess { joined ->
+      database.communityDao().upsertSpace(com.example.data.local.CommunitySpaceEntity.fromDomain(joined))
+      syncCommunityNow()
+    }
+    return res
+  }
+
+  fun toggleSpaceSubscribe(spaceId: String) {
+    viewModelScope.launch {
+      val uid = currentCommunityUserId()
+      val displayName = preferences.value.localDisplayName.ifBlank { "Member" }
+      communityRepository.toggleSubscribeOrJoin(spaceId, uid, displayName)
+      if (!preferences.value.manualOfflineMode) syncCommunityNow()
+    }
+  }
+
+  fun toggleSpaceFavorite(spaceId: String) {
+    viewModelScope.launch { communityRepository.toggleSpaceFavorite(spaceId) }
+  }
+
+  fun toggleSpaceMuted(spaceId: String) {
+    viewModelScope.launch { communityRepository.toggleSpaceMuted(spaceId) }
+  }
+
+  suspend fun deleteCommunitySpace(spaceId: String): Result<Unit> {
+    val res = communityRepository.deleteSpace(spaceId, currentCommunityUserId())
+    if (res.isSuccess && !preferences.value.manualOfflineMode) syncCommunityNow()
+    return res
+  }
+
+  suspend fun publishChannelPost(
+    spaceId: String,
+    title: String,
+    content: String,
+    mediaType: PostMediaType,
+    linkUrl: String,
+    mediaUri: Uri?,
+  ): Result<ChannelPost> {
+    val postId = UUID.randomUUID().toString()
+    val attachment =
+      mediaUri?.let { uri ->
+        val attRes =
+          if (mediaType == PostMediaType.IMAGE) {
+            localMediaStorage.saveImageUri(uri, spaceId, postId)
+          } else {
+            localMediaStorage.saveGenericUri(uri, spaceId, postId)
+          }
+        if (attRes.isFailure) return Result.failure(attRes.exceptionOrNull()!!)
+        attRes.getOrNull()
+      }
+    val res =
+      communityRepository.createChannelPost(
+        spaceId = spaceId,
+        authorId = currentCommunityUserId(),
+        authorName = preferences.value.localDisplayName.ifBlank { authState.value.email ?: "Admin" },
+        title = title,
+        content = content,
+        mediaType = mediaType,
+        linkUrl = linkUrl,
+        attachment = attachment,
+      )
+    if (res.isSuccess && !preferences.value.manualOfflineMode) syncCommunityNow()
+    return res
+  }
+
+  suspend fun editChannelPost(postId: String, title: String, content: String, linkUrl: String): Result<ChannelPost> {
+    val res = communityRepository.editChannelPost(postId, currentCommunityUserId(), title, content, linkUrl)
+    if (res.isSuccess && !preferences.value.manualOfflineMode) syncCommunityNow()
+    return res
+  }
+
+  suspend fun deleteChannelPost(postId: String): Result<Unit> {
+    val res = communityRepository.deleteChannelPost(postId, currentCommunityUserId())
+    if (res.isSuccess && !preferences.value.manualOfflineMode) syncCommunityNow()
+    return res
+  }
+
+  suspend fun togglePinChannelPost(postId: String): Result<Boolean> {
+    val res = communityRepository.togglePinPost(postId, currentCommunityUserId())
+    if (res.isSuccess && !preferences.value.manualOfflineMode) syncCommunityNow()
+    return res
+  }
+
+  fun toggleSaveOfflinePost(postId: String) {
+    viewModelScope.launch { communityRepository.toggleSavePostOffline(postId) }
+  }
+
+  suspend fun sendGroupChatMessage(
+    spaceId: String,
+    text: String,
+    messageType: MessageType,
+    attachmentUri: Uri?,
+    replyTo: GroupChatMessage?,
+  ): Result<GroupChatMessage> {
+    val msgId = UUID.randomUUID().toString()
+    val attachment =
+      attachmentUri?.let { uri ->
+        val attRes =
+          if (messageType == MessageType.IMAGE) {
+            localMediaStorage.saveImageUri(uri, spaceId, msgId)
+          } else {
+            localMediaStorage.saveGenericUri(uri, spaceId, msgId)
+          }
+        if (attRes.isFailure) return Result.failure(attRes.exceptionOrNull()!!)
+        attRes.getOrNull()
+      }
+    val res =
+      communityRepository.sendChatMessage(
+        spaceId = spaceId,
+        senderId = currentCommunityUserId(),
+        senderName = preferences.value.localDisplayName.ifBlank { authState.value.email ?: "Member" },
+        text = text,
+        messageType = messageType,
+        attachment = attachment,
+        replyToMessageId = replyTo?.id,
+        replyPreviewText = replyTo?.text?.take(80),
+      )
+    if (res.isSuccess && !preferences.value.manualOfflineMode) syncCommunityNow()
+    return res
+  }
+
+  suspend fun editGroupChatMessage(messageId: String, newText: String): Result<GroupChatMessage> {
+    val res = communityRepository.editChatMessage(messageId, currentCommunityUserId(), newText)
+    if (res.isSuccess && !preferences.value.manualOfflineMode) syncCommunityNow()
+    return res
+  }
+
+  suspend fun deleteGroupChatMessage(messageId: String): Result<Unit> {
+    val res = communityRepository.deleteChatMessage(messageId, currentCommunityUserId())
+    if (res.isSuccess && !preferences.value.manualOfflineMode) syncCommunityNow()
+    return res
+  }
+
+  suspend fun togglePinGroupChatMessage(messageId: String): Result<Boolean> {
+    val res = communityRepository.togglePinMessage(messageId, currentCommunityUserId())
+    if (res.isSuccess && !preferences.value.manualOfflineMode) syncCommunityNow()
+    return res
+  }
+
+  suspend fun addOrUpdateSpaceMember(
+    spaceId: String,
+    memberUserId: String,
+    displayName: String,
+    role: MemberRole,
+  ): Result<SpaceMember> {
+    val res = communityRepository.addOrUpdateMember(spaceId, currentCommunityUserId(), memberUserId, displayName, role)
+    if (res.isSuccess && !preferences.value.manualOfflineMode) syncCommunityNow()
+    return res
+  }
+
+  suspend fun removeSpaceMember(spaceId: String, targetUserId: String): Result<Unit> {
+    val res = communityRepository.removeMember(spaceId, currentCommunityUserId(), targetUserId)
+    if (res.isSuccess && !preferences.value.manualOfflineMode) syncCommunityNow()
+    return res
+  }
+
+  // --- Nearby P2P Actions ---
+  fun refreshNearbyPermissions() {
+    _hasNearbyBluetoothPerm.value = nearbyManager.hasBluetoothPermission()
+    _hasNearbyWifiPerm.value = nearbyManager.hasWifiDirectPermission()
+  }
+
+  fun startNearbyHosting() {
+    val name = preferences.value.localDisplayName.ifBlank { android.os.Build.MODEL ?: "GroupHub" }
+    nearbyManager.startHostingSession(name)
+  }
+
+  fun startNearbyScan() {
+    nearbyManager.startDiscovery()
+  }
+
+  fun connectToNearbyPeer(peer: NearbyPeerDevice) {
+    nearbyManager.connectToPeer(peer)
+  }
+
+  fun disconnectNearby() {
+    nearbyManager.disconnect()
+  }
+
+  suspend fun sendNearbyText(targetSpace: CommunitySpace?, text: String): Result<Unit> {
+    val clean = text.trim()
+    if (clean.isEmpty()) return Result.failure(IllegalArgumentException("EMPTY"))
+    val spaceId = targetSpace?.id ?: "nearby_default_group"
+    val spaceName = targetSpace?.name ?: "Nearby Local Group"
+    val packet =
+      NearbyPacket(
+        senderId = currentCommunityUserId(),
+        senderName = preferences.value.localDisplayName.ifBlank { android.os.Build.MODEL ?: "Peer" },
+        targetSpaceId = spaceId,
+        targetSpaceName = spaceName,
+        targetSpaceKind = SpaceKind.GROUP,
+        payloadType = MessageType.TEXT,
+        text = clean,
+      )
+    val sendRes = nearbyManager.sendPacket(packet)
+    if (sendRes.isSuccess) {
+      communityRepository.ingestNearbyPacket(packet, null)
+    }
+    return sendRes
+  }
+
+  suspend fun sendNearbyFile(targetSpace: CommunitySpace?, uri: Uri, isImage: Boolean): Result<Unit> {
+    val spaceId = targetSpace?.id ?: "nearby_default_group"
+    val spaceName = targetSpace?.name ?: "Nearby Local Group"
+    val packetId = UUID.randomUUID().toString()
+    val saved =
+      if (isImage) {
+        localMediaStorage.saveImageUri(uri, spaceId, packetId, 960)
+      } else {
+        localMediaStorage.saveGenericUri(uri, spaceId, packetId)
+      }.getOrElse { return Result.failure(it) }
+
+    val bytes =
+      localMediaStorage.readFileBytesBounded(saved.localPath, MediaValidationPolicy.MAX_NEARBY_FILE_BYTES)
+        ?: return Result.failure(IllegalArgumentException("FILE_TOO_LARGE"))
+
+    val encoded = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+    val packet =
+      NearbyPacket(
+        packetId = packetId,
+        senderId = currentCommunityUserId(),
+        senderName = preferences.value.localDisplayName.ifBlank { android.os.Build.MODEL ?: "Peer" },
+        targetSpaceId = spaceId,
+        targetSpaceName = spaceName,
+        targetSpaceKind = SpaceKind.GROUP,
+        payloadType = if (isImage) MessageType.IMAGE else MessageType.FILE,
+        text = saved.fileName,
+        fileName = saved.fileName,
+        mimeType = saved.mimeType,
+        fileBase64 = encoded,
+      )
+    val sendRes = nearbyManager.sendPacket(packet)
+    if (sendRes.isSuccess) {
+      communityRepository.ingestNearbyPacket(packet, saved)
+    }
+    return sendRes
+  }
+
+  fun currentCommunityUserId(): String = authState.value.uid ?: "local_device_owner"
+
+  override fun onCleared() {
+    super.onCleared()
+    syncEngine.unregister()
+    nearbyManager.disconnect()
   }
 
   private fun isNetworkConnected(): Boolean =

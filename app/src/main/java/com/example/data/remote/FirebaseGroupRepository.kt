@@ -16,6 +16,7 @@ import com.example.model.GroupStatus
 import com.example.model.PostType
 import com.example.model.ReportReason
 import com.example.model.SortOption
+import com.example.model.SubmitGroupResult
 import com.example.util.MediaAndQrUtils
 import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
@@ -203,6 +204,7 @@ class FirebaseGroupRepository {
         SortOption.NEWEST -> "createdAt"
         SortOption.MOST_JOINED -> "joinCount"
         SortOption.MOST_MEMBERS -> "memberCount"
+        SortOption.TOP_RATED -> "ratingSum"
       }
     val query =
       groupsCol
@@ -343,6 +345,22 @@ class FirebaseGroupRepository {
   suspend fun compressCoverFromUri(context: Context, uri: Uri): Result<String> =
     MediaAndQrUtils.compressCoverImageToBase64(context, uri)
 
+  suspend fun findApprovedGroupByInviteUrl(inviteUrl: String): GroupItem? =
+    try {
+      val normalized = normalizeInviteUrl(inviteUrl).lowercase()
+      val snap =
+        groupsCol
+          .whereEqualTo("status", "approved")
+          .whereEqualTo("isVisible", true)
+          .whereEqualTo("inviteUrlNormalized", normalized)
+          .limit(1)
+          .get()
+          .awaitResult()
+      snap.documents.firstOrNull()?.toGroupItem()
+    } catch (_: Exception) {
+      null
+    }
+
   suspend fun checkDuplicateInviteUrl(inviteUrl: String, excludeGroupId: String? = null): Boolean =
     try {
       val normalized = normalizeInviteUrl(inviteUrl).lowercase()
@@ -453,20 +471,26 @@ class FirebaseGroupRepository {
     customIconKey: String = "",
     aiSafetyScore: Int = 100,
     aiSummary: String = "",
-  ): Result<String> =
+    autoApprove: Boolean = false,
+  ): Result<SubmitGroupResult> =
     try {
       val uid = ensureSignedInAnonymously().getOrThrow()
+      val clampedSafety = aiSafetyScore.coerceIn(0, 100)
+      val shouldAutoApprove = autoApprove && clampedSafety >= 70
+      val finalStatus = if (shouldAutoApprove) "approved" else "pending"
 
-      // Enforce 5 pending submissions per user
-      val pendingSnap =
-        groupsCol
-          .whereEqualTo("createdBy", uid)
-          .whereEqualTo("status", "pending")
-          .limit(6)
-          .get()
-          .awaitResult()
-      if (pendingSnap.size() >= 5) {
-        return Result.failure(MaxPendingSubmissionsException())
+      // Enforce 5 pending submissions per user when post needs moderation review
+      if (!shouldAutoApprove) {
+        val pendingSnap =
+          groupsCol
+            .whereEqualTo("createdBy", uid)
+            .whereEqualTo("status", "pending")
+            .limit(6)
+            .get()
+            .awaitResult()
+        if (pendingSnap.size() >= 5) {
+          return Result.failure(MaxPendingSubmissionsException())
+        }
       }
 
       val normalizedUrl = normalizeInviteUrl(inviteUrl)
@@ -494,13 +518,13 @@ class FirebaseGroupRepository {
           "tags" to tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(3),
           "memberCount" to memberCount.coerceAtLeast(0),
           "joinCount" to 0,
-          "status" to "pending",
+          "status" to finalStatus,
           "isVisible" to true,
           "isVerified" to false,
           "isFeatured" to false,
           "createdBy" to uid,
           "customIconKey" to customIconKey.trim(),
-          "aiSafetyScore" to aiSafetyScore.coerceIn(0, 100),
+          "aiSafetyScore" to clampedSafety,
           "aiSummary" to aiSummary.trim().take(240),
           "ratingSum" to 0,
           "ratingCount" to 0,
@@ -511,7 +535,16 @@ class FirebaseGroupRepository {
       if (cleanCoverUrl != null) payload["coverUrl"] = cleanCoverUrl
 
       docRef.set(payload).awaitResult()
-      Result.success(docRef.id)
+      if (shouldAutoApprove) {
+        categoryCountCache.clear()
+      }
+      Result.success(
+        SubmitGroupResult(
+          groupId = docRef.id,
+          autoApproved = shouldAutoApprove,
+          safetyScore = clampedSafety,
+        )
+      )
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {

@@ -21,3 +21,11 @@ import kotlinx.serialization.Serializable
 @Serializable object AdminLoginRoute
 
 @Serializable object AdminPanelRoute
+
+@Serializable object CommunityHubsRoute
+
+@Serializable data class ChannelWorkspaceRoute(val spaceId: String)
+
+@Serializable data class GroupChatWorkspaceRoute(val spaceId: String)
+
+@Serializable object NearbyRadarRoute

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -107,6 +108,7 @@ import com.example.model.GroupStatus
 import com.example.model.LinkImportResult
 import com.example.model.PostType
 import com.example.model.PublishDraft
+import com.example.model.SubmitGroupResult
 import com.example.model.UserPreferences
 import com.example.ui.GroupHubViewModel
 import com.example.ui.components.ALL_CURATED_ICON_KEYS
@@ -143,6 +145,7 @@ fun PublishGroupScreen(
   initialInviteUrl: String = "",
   onBack: () -> Unit,
   onOpenMyGroups: () -> Unit,
+  onOpenInstantAutoPublish: (inviteUrl: String) -> Unit = {},
   onSaveDraft: (PublishDraft) -> Unit,
   onClearDraft: () -> Unit,
   onCompressCover: suspend (Uri) -> Result<String>,
@@ -177,7 +180,7 @@ fun PublishGroupScreen(
     tags: List<String>,
     memberCount: Int,
     customIconKey: String,
-  ) -> Result<String>,
+  ) -> Result<SubmitGroupResult>,
   onUpdatePost: suspend (
     groupId: String,
     name: String,
@@ -607,9 +610,12 @@ fun PublishGroupScreen(
             customIconKey,
           )
         isSubmitting = false
-        res.onSuccess {
+        res.onSuccess { submitRes ->
           haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-          onSuccess(strings.publishPendingSuccessToast)
+          onSuccess(
+            if (submitRes.autoApproved) strings.publishAutoApprovedToast
+            else strings.publishPendingSuccessToast
+          )
         }.onFailure { err ->
           stepError =
             when (err) {
@@ -846,6 +852,19 @@ fun PublishGroupScreen(
                 icon = if (linkImportMessage == strings.importLinkSuccessToast) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
                 text = linkImportMessage!!,
                 tint = if (linkImportMessage == strings.importLinkSuccessToast) WhatsAppGreen else CrownGold,
+              )
+            }
+
+            if (!isEditing && linkIsValid && !isDuplicateInvite) {
+              Spacer(modifier = Modifier.height(10.dp))
+              NeonGradientButton(
+                text = strings.instantShareButton,
+                gradientColors = listOf(NeonBlueStart, PurpleAccentEnd),
+                onClick = { onOpenInstantAutoPublish(inviteUrl.trim()) },
+                modifier = Modifier.testTag("publish_instant_auto_button"),
+                leadingContent = {
+                  Icon(Icons.Rounded.Bolt, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                },
               )
             }
 
